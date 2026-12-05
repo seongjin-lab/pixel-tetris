@@ -11,6 +11,9 @@ const (
 	clearTick    = 45 * time.Millisecond
 	dropTick     = 16 * time.Millisecond
 	dropDuration = 105 * time.Millisecond
+	lockDelay    = 450 * time.Millisecond
+	spawnDelay   = 450 * time.Millisecond
+	comboWindow  = 2
 	rewardTick   = 140 * time.Millisecond
 	rewardFrames = 6
 )
@@ -53,6 +56,7 @@ type game struct {
 	score        int
 	lines        int
 	streak       int
+	comboMisses  int
 	reward       clearReward
 	paused       bool
 	over         bool
@@ -61,6 +65,9 @@ type game struct {
 	clearFrame   int
 	dropStarted  time.Time
 	dropDistance int
+	lockAt       time.Time
+	spawnAt      time.Time
+	pausedAt     time.Time
 }
 
 func newGame() *game {
@@ -80,9 +87,18 @@ func (g *game) drawPiece() int {
 }
 
 func (g *game) spawn() {
+	g.spawnAt = time.Time{}
 	g.current = piece{g.next, point{3, 0}, shapes[g.next-1]}
 	g.next = g.drawPiece()
 	g.over = !g.fits(g.current)
+}
+
+func (g *game) advanceSpawn(now time.Time) bool {
+	if g.spawnAt.IsZero() || now.Before(g.spawnAt) {
+		return false
+	}
+	g.spawn()
+	return true
 }
 
 func (g *game) fits(p piece) bool {
@@ -143,18 +159,11 @@ func (g *game) landing() piece {
 	return p
 }
 
-func (g *game) drop() {
-	p := g.landing()
-	g.score += 2 * (p.origin.y - g.current.origin.y)
-	g.current = p
-	g.lock()
-}
-
 func (g *game) beginDrop(now time.Time) bool {
 	g.dropDistance = g.landing().origin.y - g.current.origin.y
 	if g.dropDistance == 0 {
-		g.drop()
-		return true
+		g.finishDrop(now)
+		return false
 	}
 	g.dropStarted = now
 	return false
@@ -165,6 +174,9 @@ func (g *game) dropping() bool {
 }
 
 func (g *game) dropOffset(now time.Time) float64 {
+	if g.paused {
+		now = g.pausedAt
+	}
 	progress := min(1, max(0, float64(now.Sub(g.dropStarted))/float64(dropDuration)))
 	return float64(g.dropDistance) * progress * progress
 }
@@ -173,27 +185,66 @@ func (g *game) advanceDrop(now time.Time) bool {
 	if now.Sub(g.dropStarted) < dropDuration {
 		return false
 	}
-	g.finishDrop()
+	g.finishDrop(now)
 	return true
 }
 
-func (g *game) finishDrop() {
+func (g *game) finishDrop(now time.Time) {
 	g.dropStarted = time.Time{}
-	g.drop()
+	p := g.landing()
+	g.score += 2 * (p.origin.y - g.current.origin.y)
+	g.current = p
+	g.updateGrounding(now)
 }
 
-func (g *game) step(soft bool) bool {
-	if !g.move(0, 1) {
-		g.lock()
-		return true
-	}
-	if soft {
+func (g *game) step(now time.Time, soft bool) {
+	if g.move(0, 1) && soft {
 		g.score++
 	}
-	return false
+	g.updateGrounding(now)
 }
 
-func (g *game) lock() {
+func (g *game) updateGrounding(now time.Time) {
+	if g.dropping() || g.clearCount != 0 || !g.spawnAt.IsZero() || g.over {
+		return
+	}
+	below := g.current
+	below.origin.y++
+	if g.fits(below) {
+		g.lockAt = time.Time{}
+	} else if g.lockAt.IsZero() {
+		g.lockAt = now.Add(lockDelay)
+	}
+}
+
+func (g *game) advanceLock(now time.Time) bool {
+	if g.lockAt.IsZero() || now.Before(g.lockAt) {
+		return false
+	}
+	g.lock(now)
+	return true
+}
+
+func (g *game) togglePause(now time.Time) {
+	g.paused = !g.paused
+	if g.paused {
+		g.pausedAt = now
+		return
+	}
+	elapsed := now.Sub(g.pausedAt)
+	if !g.lockAt.IsZero() {
+		g.lockAt = g.lockAt.Add(elapsed)
+	}
+	if !g.spawnAt.IsZero() {
+		g.spawnAt = g.spawnAt.Add(elapsed)
+	}
+	if g.dropping() {
+		g.dropStarted = g.dropStarted.Add(elapsed)
+	}
+}
+
+func (g *game) lock(now time.Time) {
+	g.lockAt = time.Time{}
 	for _, cell := range g.current.cells {
 		if g.current.origin.y+cell.y < 0 {
 			g.over = true
@@ -219,12 +270,17 @@ func (g *game) lock() {
 		}
 	}
 	if g.clearCount == 0 {
-		g.streak = 0
-		g.spawn()
+		if g.streak > 0 {
+			g.comboMisses++
+			if g.comboMisses == comboWindow {
+				g.streak, g.comboMisses = 0, 0
+			}
+		}
+		g.spawnAt = now.Add(spawnDelay)
 	}
 }
 
-func (g *game) advanceClear() bool {
+func (g *game) advanceClear(now time.Time) bool {
 	g.clearFrame++
 	if g.clearFrame <= boardWidth/2 {
 		return false
@@ -241,10 +297,12 @@ func (g *game) advanceClear() bool {
 		g.board[write] = [boardWidth]int{}
 	}
 	g.streak++
+	g.comboMisses = 0
 	level := g.level()
+	linePoints := (800*(g.clearCount/4) + [...]int{0, 100, 300, 500}[g.clearCount%4]) * level
 	g.reward = clearReward{
 		lines:       g.clearCount,
-		linePoints:  [...]int{0, 100, 300, 500, 800}[g.clearCount] * level,
+		linePoints:  linePoints,
 		streak:      g.streak,
 		comboPoints: 50 * (g.streak - 1) * level,
 	}
@@ -252,7 +310,7 @@ func (g *game) advanceClear() bool {
 	g.lines += g.clearCount
 	g.clearing = [boardHeight]bool{}
 	g.clearCount, g.clearFrame = 0, 0
-	g.spawn()
+	g.spawnAt = now.Add(spawnDelay)
 	return true
 }
 
@@ -260,12 +318,19 @@ func (g *game) level() int {
 	return 1 + g.lines/10
 }
 
-func (g *game) interval() time.Duration {
+func (g *game) interval(now time.Time) time.Duration {
 	if g.dropping() {
 		return dropTick
 	}
 	if g.clearCount != 0 {
 		return clearTick
 	}
-	return time.Duration(max(85, 800-65*(g.level()-1))) * time.Millisecond
+	if !g.lockAt.IsZero() {
+		return max(0, g.lockAt.Sub(now))
+	}
+	if !g.spawnAt.IsZero() {
+		return max(0, g.spawnAt.Sub(now))
+	}
+	delay := max(85, 800-65*(g.level()-1))
+	return time.Duration(delay) * time.Millisecond
 }

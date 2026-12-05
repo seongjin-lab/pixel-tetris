@@ -14,6 +14,8 @@ targets:
     sources:
       - GameApp.swift
       - BoardSwipe.swift
+      - GameFeedback.swift
+      - ConsoleControls.swift
       - Assets.xcassets
       - path: ../sounds
         buildPhase: resources
@@ -27,8 +29,8 @@ targets:
         INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         TARGETED_DEVICE_FAMILY: "1"
-        CURRENT_PROJECT_VERSION: "4"
-        MARKETING_VERSION: "0.1.3"
+        CURRENT_PROJECT_VERSION: "20"
+        MARKETING_VERSION: "0.4.2"
         SWIFT_OBJC_BRIDGING_HEADER: "$(SRCROOT)/Bridge.h"
         OTHER_LDFLAGS:
           - "$(DERIVED_FILE_DIR)/libPixelEngine.a"

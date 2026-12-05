@@ -51,85 +51,146 @@ func runScreen(screen tcell.Screen) error {
 	defer signal.Stop(signals)
 
 	var g *game
+	store := runStore{path: defaultRunPath()}
+	savedGame, _ := store.load(time.Now())
+	saved := savedGame != nil
+	record := loadScoreRecord()
 	fall := time.NewTimer(time.Hour)
 	fall.Stop()
 	defer fall.Stop()
 	rewardTimer := time.NewTimer(time.Hour)
 	rewardTimer.Stop()
 	defer rewardTimer.Stop()
+	var fallAt time.Time
+	scheduleFall := func(delay time.Duration) {
+		fallAt = time.Now().Add(delay)
+		resetTimer(fall, delay)
+	}
 
 	for {
-		draw(screen, g, audio)
+		if g != nil {
+			record.observe(g.score)
+			if store.save(g, time.Now(), fallAt) == nil {
+				saved = !g.over && store.path != ""
+			}
+		}
+		draw(screen, g, audio, record.value, saved)
 		select {
 		case <-signals:
+			_ = store.save(g, time.Now(), fallAt)
 			return nil
 		case <-rewardTimer.C:
+			if g == nil {
+				continue
+			}
 			g.reward.frame++
 			if g.reward.visible() {
 				rewardTimer.Reset(rewardTick)
 			}
 		case <-fall.C:
+			if g == nil || g.paused || g.over {
+				continue
+			}
 			width, height := screen.Size()
-			if width >= viewWidth && height >= viewHeight && !g.paused && !g.over {
-				switch {
-				case g.dropping():
-					if g.advanceDrop(time.Now()) {
-						audio.playLock(g)
+			if width < viewWidth || height < viewHeight {
+				scheduleFall(100 * time.Millisecond)
+				continue
+			}
+			now := time.Now()
+			switch {
+			case g.dropping():
+				g.advanceDrop(now)
+			case g.clearCount != 0:
+				if g.advanceClear(now) && g.reward.visible() {
+					resetTimer(rewardTimer, rewardTick)
+					if g.reward.comboPoints > 0 {
+						audio.play("combo")
 					}
-				case g.clearCount != 0:
-					if g.advanceClear() && g.reward.visible() {
-						resetTimer(rewardTimer, rewardTick)
-						if g.reward.comboPoints > 0 {
-							audio.play("combo")
-						}
-					}
-					if g.over {
-						audio.play("over")
-					}
-				case g.step(false):
+				}
+			case !g.spawnAt.IsZero():
+				if g.advanceSpawn(now) && g.over {
+					audio.play("over")
+				}
+			case !g.lockAt.IsZero():
+				if g.advanceLock(now) {
 					audio.playLock(g)
 				}
+			default:
+				g.step(now, false)
 			}
-			fall.Reset(g.interval())
+			g.updateGrounding(now)
+			if !g.over {
+				scheduleFall(g.interval(time.Now()))
+			}
 		case event, ok := <-events:
 			if !ok {
 				return nil
 			}
-			if g == nil && startRequested(screen, event) {
-				g = newGame()
-				screen.DisableMouse()
-				fall.Reset(g.interval())
-				continue
+			if g == nil {
+				now := time.Now()
+				var delay time.Duration
+				switch startChoice(screen, event, saved) {
+				case 0:
+					g = newGame()
+					delay = g.interval(now)
+				case 1:
+					g, delay = store.load(now)
+					saved = g != nil
+				}
+				if g != nil {
+					screen.DisableMouse()
+					scheduleFall(delay)
+					continue
+				}
 			}
 			switch event := event.(type) {
 			case *tcell.EventResize:
 				screen.Sync()
 			case *tcell.EventKey:
 				switch {
-				case event.Key() == tcell.KeyCtrlC || event.Key() == tcell.KeyEscape || event.Rune() == 'q':
+				case event.Key() == tcell.KeyCtrlC || event.Rune() == 'q':
+					_ = store.save(g, time.Now(), fallAt)
 					return nil
+				case event.Key() == tcell.KeyEscape:
+					if g == nil {
+						return nil
+					}
+					_ = store.save(g, time.Now(), fallAt)
+					g = nil
+					stopTimer(fall)
+					stopTimer(rewardTimer)
+					screen.EnableMouse(tcell.MouseButtonEvents)
 				case event.Rune() == 'm':
 					audio.toggle()
 				case g == nil:
 				case event.Rune() == 'r':
 					g = newGame()
-					resetTimer(fall, g.interval())
+					screen.DisableMouse()
+					stopTimer(rewardTimer)
+					scheduleFall(g.interval(time.Now()))
 				case event.Rune() == 'p' && !g.over:
-					if g.dropping() {
-						g.finishDrop()
-						audio.playLock(g)
+					now := time.Now()
+					remaining := max(0, fallAt.Sub(g.pausedAt))
+					g.togglePause(now)
+					if g.paused {
+						stopTimer(fall)
+					} else {
+						scheduleFall(remaining)
 					}
-					g.paused = !g.paused && !g.over
-					resetTimer(fall, g.interval())
-				case !g.paused && !g.over && g.clearCount == 0 && !g.dropping():
+				case !g.paused && !g.over && g.clearCount == 0 && g.spawnAt.IsZero() && !g.dropping():
 					width, height := screen.Size()
 					if width >= viewWidth && height >= viewHeight {
-						locked := playKey(g, event, audio)
-						if locked {
-							audio.playLock(g)
-						}
-						if locked || g.dropping() {
-							resetTimer(fall, g.interval())
+						now := time.Now()
+						previousLock := g.lockAt
+						if previousLock.IsZero() || now.Before(previousLock) {
+							locked := playKey(g, event, audio, now)
+							if locked {
+								audio.playLock(g)
+							}
+							g.updateGrounding(now)
+							if locked || g.dropping() || g.lockAt != previousLock {
+								scheduleFall(g.interval(now))
+							}
 						}
 					}
 				}
@@ -138,26 +199,57 @@ func runScreen(screen tcell.Screen) error {
 	}
 }
 
-func startRequested(screen tcell.Screen, event tcell.Event) bool {
+func startChoice(screen tcell.Screen, event tcell.Event, saved bool) int {
 	width, height := screen.Size()
 	if width < viewWidth || height < viewHeight {
-		return false
+		return -1
+	}
+	if key, ok := event.(*tcell.EventKey); ok && key.Key() == tcell.KeyEnter {
+		if saved {
+			return 1
+		}
+		return 0
+	}
+	cards := menuCards
+	if !saved {
+		cards.count = 1
+	}
+	return cards.choice(screen, event)
+}
+
+func (card cardLayout) choice(screen tcell.Screen, event tcell.Event) int {
+	width, height := screen.Size()
+	if width < viewWidth || height < viewHeight {
+		return -1
 	}
 	switch event := event.(type) {
 	case *tcell.EventKey:
-		return event.Key() == tcell.KeyEnter
+		index := int(event.Rune() - '1')
+		if index >= 0 && index < card.count {
+			return index
+		}
 	case *tcell.EventMouse:
 		x, y := event.Position()
 		x -= (width - viewWidth) / 2
 		y -= (height - viewHeight) / 2
-		return event.Buttons()&tcell.Button1 != 0 &&
-			x >= startButtonX && x < startButtonX+startButtonWidth &&
-			y >= startButtonY && y < startButtonY+startButtonHeight
+		if event.Buttons()&tcell.Button1 != 0 && x >= card.x && x < card.x+card.width {
+			for i := 0; i < card.count; i++ {
+				top := card.row(i)
+				if y >= top && y < top+card.height {
+					return i
+				}
+			}
+		}
 	}
-	return false
+	return -1
 }
 
 func resetTimer(timer *time.Timer, delay time.Duration) {
+	stopTimer(timer)
+	timer.Reset(delay)
+}
+
+func stopTimer(timer *time.Timer) {
 	// 이전 방식의 타이머에서도 이미 도착한 신호를 비운다.
 	if !timer.Stop() {
 		select {
@@ -165,10 +257,9 @@ func resetTimer(timer *time.Timer, delay time.Duration) {
 		default:
 		}
 	}
-	timer.Reset(delay)
 }
 
-func playKey(g *game, event *tcell.EventKey, audio *soundPlayer) bool {
+func playKey(g *game, event *tcell.EventKey, audio *soundPlayer, now time.Time) bool {
 	switch {
 	case event.Key() == tcell.KeyLeft || event.Rune() == 'a':
 		g.move(-1, 0)
@@ -179,9 +270,9 @@ func playKey(g *game, event *tcell.EventKey, audio *soundPlayer) bool {
 			audio.play("rotate")
 		}
 	case event.Key() == tcell.KeyDown || event.Rune() == 's':
-		return g.step(true)
+		g.step(now, true)
 	case event.Rune() == ' ':
-		return g.beginDrop(time.Now())
+		return g.beginDrop(now)
 	}
 	return false
 }

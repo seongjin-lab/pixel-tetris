@@ -92,5 +92,5 @@ func (s *windowScreen) readInput() {
 		}
 		s.PostEventWait(tcell.NewEventKey(key, 0, tcell.ModNone))
 	}
-	s.PostEventWait(tcell.NewEventKey(tcell.KeyEscape, 0, tcell.ModNone))
+	s.PostEventWait(tcell.NewEventKey(tcell.KeyCtrlC, 0, tcell.ModNone))
 }

@@ -6,14 +6,13 @@ struct BoardSwipe {
     private var axis: Axis?
     private var started: Date?
     private var anchor: CGFloat = 0
-    private var moved = false
 
-    mutating func update(translation: CGSize, predicted: CGSize, time: Date, cell: CGFloat) -> [String] {
+    mutating func update(translation: CGSize, predicted: CGSize, time: Date, cell: CGFloat, sensitivity: CGFloat = 1) -> [String] {
         if started == nil { started = time }
         chooseAxis(translation)
         switch axis {
         case .horizontal:
-            return steps(toward: translation.width, size: cell * 0.8, positive: "right", negative: "left")
+            return steps(toward: translation.width, size: cell * 0.8 / max(0.5, min(2, sensitivity)), positive: "right", negative: "left")
         case .vertical:
             guard let started, time.timeIntervalSince(started) >= 0.14,
                   !isFlick(translation, predicted: predicted, cell: cell) else { return [] }
@@ -23,14 +22,13 @@ struct BoardSwipe {
         }
     }
 
-    mutating func finish(translation: CGSize, predicted: CGSize, time: Date, cell: CGFloat) -> [String] {
+    mutating func finish(translation: CGSize, predicted: CGSize, time: Date, cell: CGFloat, sensitivity: CGFloat = 1) -> [String] {
         defer { self = Self() }
         chooseAxis(translation)
         switch axis {
         case .horizontal:
-            let moves = steps(toward: translation.width, size: cell * 0.8, positive: "right", negative: "left")
-            if moved { return moves }
-            return [translation.width < 0 ? "left" : "right"]
+            let moves = steps(toward: translation.width, size: cell * 0.8 / max(0.5, min(2, sensitivity)), positive: "right", negative: "left")
+            return moves
         case .vertical:
             let elapsed = time.timeIntervalSince(started ?? time)
             let quickSwipe = elapsed <= 0.18 && translation.height >= max(48, cell * 1.8)
@@ -61,7 +59,6 @@ struct BoardSwipe {
         let count = Int((position - anchor) / size)
         guard count != 0 else { return [] }
         anchor += CGFloat(count) * size
-        moved = true
         return Array(repeating: count > 0 ? positive : negative, count: abs(count))
     }
 }

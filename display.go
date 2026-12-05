@@ -11,13 +11,19 @@ import (
 )
 
 const (
-	viewWidth         = 47
-	viewHeight        = 24
-	startButtonWidth  = 19
-	startButtonHeight = 3
-	startButtonX      = (viewWidth - startButtonWidth) / 2
-	startButtonY      = 12
+	viewWidth  = 47
+	viewHeight = 24
 )
+
+type cardLayout struct {
+	x, y, width, height, spacing, count int
+}
+
+func (card cardLayout) row(index int) int {
+	return card.y + index*card.spacing
+}
+
+var menuCards = cardLayout{x: 8, y: 8, width: 31, height: 3, spacing: 4, count: 2}
 
 var (
 	canvasColor = tcell.NewHexColor(0x101222)
@@ -38,7 +44,7 @@ type display struct {
 	x, y   int
 }
 
-func draw(screen tcell.Screen, g *game, audio *soundPlayer) {
+func draw(screen tcell.Screen, g *game, audio *soundPlayer, best int, saved bool) {
 	width, height := screen.Size()
 	screen.SetStyle(tcell.StyleDefault.Background(canvasColor))
 	screen.Clear()
@@ -66,7 +72,7 @@ func draw(screen tcell.Screen, g *game, audio *soundPlayer) {
 	d.text(viewWidth-runewidth.StringWidth(soundLabel), 0, soundLabel, textColor, canvasColor)
 
 	if g == nil {
-		d.startMenu()
+		d.startMenu(best, saved)
 		return
 	}
 
@@ -90,7 +96,7 @@ func draw(screen tcell.Screen, g *game, audio *soundPlayer) {
 		}
 	}
 
-	if !g.over && g.clearCount == 0 {
+	if !g.over && g.clearCount == 0 && g.spawnAt.IsZero() {
 		d.drawPiece(g.landing(), true)
 		p := g.current
 		if g.dropping() {
@@ -108,7 +114,7 @@ func draw(screen tcell.Screen, g *game, audio *soundPlayer) {
 	for i, stat := range [...]struct {
 		label string
 		value int
-	}{{"점수", g.score}, {"줄", g.lines}, {"레벨", g.level()}} {
+	}{{"점수", g.score}, {"최고 기록", best}, {"줄", g.lines}, {"레벨", g.level()}} {
 		value := strconv.Itoa(stat.value)
 		d.text(26, 3+i, stat.label, textColor, canvasColor)
 		d.text(45-len(value), 3+i, value, accentColor, canvasColor)
@@ -136,7 +142,7 @@ func draw(screen tcell.Screen, g *game, audio *soundPlayer) {
 
 	for i, control := range [...][2]string{
 		{"← →", "이동"}, {"↑", "회전"}, {"↓", "내리기"},
-		{"스페이스", "즉시 낙하"}, {"P / R", "정지·재시작"}, {"Q", "종료"},
+		{"스페이스", "즉시 낙하"}, {"P / R", "정지·재시작"}, {"Esc / Q", "메뉴·종료"},
 	} {
 		d.text(26, 17+i, control[0], accentColor, canvasColor)
 		d.text(35, 17+i, control[1], textColor, canvasColor)
@@ -164,19 +170,36 @@ func (d display) rewardBanner(y, frame int, color tcell.Color, label string) {
 	}
 }
 
-func (d display) startMenu() {
-	d.frame(7, 5, 33, 15, "")
+func (d display) startMenu(best int, saved bool) {
+	d.frame(3, 3, 41, 19, "")
 	for _, cell := range shapes[5] {
-		d.block(20+2*cell.x, 8+cell.y, 6, false)
+		d.block(20+2*cell.x, 5+cell.y, 6, false)
 	}
-	for y := 0; y < startButtonHeight; y++ {
-		d.text(startButtonX, startButtonY+y, strings.Repeat(" ", startButtonWidth), canvasColor, accentColor)
+	labels := []string{"1  새 게임"}
+	if saved {
+		labels = append(labels, "2  이어하기")
 	}
+	for i, label := range labels {
+		color := accentColor
+		if i == 1 {
+			color = rewardGold
+		}
+		top := menuCards.row(i)
+		for y := 0; y < menuCards.height; y++ {
+			d.text(menuCards.x, top+y, strings.Repeat(" ", menuCards.width), canvasColor, color)
+		}
+		d.text(menuCards.x+2, top+1, label, canvasColor, color)
+	}
+	d.center(17, fmt.Sprintf("최고 기록 %d", best), textColor)
+	if saved {
+		d.center(19, "Enter 이어하기 · Q 종료", textColor)
+	} else {
+		d.center(19, "Enter 새 게임 · Q 종료", textColor)
+	}
+}
 
-	label := "게임 시작"
-	d.text((viewWidth-runewidth.StringWidth(label))/2, startButtonY+1, label, canvasColor, accentColor)
-	hint := "Enter 시작 · Q 종료"
-	d.text((viewWidth-runewidth.StringWidth(hint))/2, 17, hint, textColor, canvasColor)
+func (d display) center(y int, label string, color tcell.Color) {
+	d.text((viewWidth-runewidth.StringWidth(label))/2, y, label, color, canvasColor)
 }
 
 func (d display) frame(x, y, width, height int, title string) {
