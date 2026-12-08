@@ -51,10 +51,17 @@ func runScreen(screen tcell.Screen) error {
 	defer signal.Stop(signals)
 
 	var g *game
-	store := runStore{path: defaultRunPath()}
-	savedGame, _ := store.load(time.Now())
-	saved := savedGame != nil
-	record := loadScoreRecord()
+	var stores [modeCount]runStore
+	var records [modeCount]scoreRecord
+	var best [modeCount]int
+	var saved [modeCount]bool
+	for mode := classicMode; mode < modeCount; mode++ {
+		stores[mode] = runStore{mode: mode, path: defaultRunPath(mode)}
+		records[mode] = loadScoreRecord(mode)
+		best[mode] = records[mode].value
+		g, _ := stores[mode].load(time.Now())
+		saved[mode] = g != nil
+	}
 	fall := time.NewTimer(time.Hour)
 	fall.Stop()
 	defer fall.Stop()
@@ -69,15 +76,19 @@ func runScreen(screen tcell.Screen) error {
 
 	for {
 		if g != nil {
-			record.observe(g.score)
-			if store.save(g, time.Now(), fallAt) == nil {
-				saved = !g.over && store.path != ""
+			mode := g.mode
+			records[mode].observe(g.score)
+			best[mode] = records[mode].value
+			if stores[mode].save(g, time.Now(), fallAt) == nil {
+				saved[mode] = !g.over && stores[mode].path != ""
 			}
 		}
-		draw(screen, g, audio, record.value, saved)
+		draw(screen, g, audio, best, saved)
 		select {
 		case <-signals:
-			_ = store.save(g, time.Now(), fallAt)
+			if g != nil {
+				_ = stores[g.mode].save(g, time.Now(), fallAt)
+			}
 			return nil
 		case <-rewardTimer.C:
 			if g == nil {
@@ -129,14 +140,18 @@ func runScreen(screen tcell.Screen) error {
 			if g == nil {
 				now := time.Now()
 				var delay time.Duration
-				switch startChoice(screen, event, saved) {
-				case 0:
-					g = newGame()
-					delay = g.interval(now)
-				case 1:
-					g, delay = store.load(now)
-					saved = g != nil
+				choice := startChoice(screen, event, saved)
+				if choice >= 0 {
+					mode := gameMode(choice / 2)
+					if choice%2 == 0 {
+						g = newGameInMode(mode)
+						delay = g.interval(now)
+					} else {
+						g, delay = stores[mode].load(now)
+						saved[mode] = g != nil
+					}
 				}
+
 				if g != nil {
 					screen.DisableMouse()
 					scheduleFall(delay)
@@ -149,13 +164,17 @@ func runScreen(screen tcell.Screen) error {
 			case *tcell.EventKey:
 				switch {
 				case event.Key() == tcell.KeyCtrlC || event.Rune() == 'q':
-					_ = store.save(g, time.Now(), fallAt)
+					if g != nil {
+						_ = stores[g.mode].save(g, time.Now(), fallAt)
+					}
 					return nil
 				case event.Key() == tcell.KeyEscape:
 					if g == nil {
 						return nil
 					}
-					_ = store.save(g, time.Now(), fallAt)
+					if g != nil {
+						_ = stores[g.mode].save(g, time.Now(), fallAt)
+					}
 					g = nil
 					stopTimer(fall)
 					stopTimer(rewardTimer)
@@ -164,7 +183,7 @@ func runScreen(screen tcell.Screen) error {
 					audio.toggle()
 				case g == nil:
 				case event.Rune() == 'r':
-					g = newGame()
+					g = newGameInMode(g.mode)
 					screen.DisableMouse()
 					stopTimer(rewardTimer)
 					scheduleFall(g.interval(time.Now()))
@@ -199,22 +218,22 @@ func runScreen(screen tcell.Screen) error {
 	}
 }
 
-func startChoice(screen tcell.Screen, event tcell.Event, saved bool) int {
+func startChoice(screen tcell.Screen, event tcell.Event, saved [modeCount]bool) int {
 	width, height := screen.Size()
 	if width < viewWidth || height < viewHeight {
 		return -1
 	}
 	if key, ok := event.(*tcell.EventKey); ok && key.Key() == tcell.KeyEnter {
-		if saved {
+		if saved[classicMode] {
 			return 1
 		}
 		return 0
 	}
-	cards := menuCards
-	if !saved {
-		cards.count = 1
+	choice := menuCards.choice(screen, event)
+	if choice < 0 || (choice%2 == 1 && !saved[gameMode(choice/2)]) {
+		return -1
 	}
-	return cards.choice(screen, event)
+	return choice
 }
 
 func (card cardLayout) choice(screen tcell.Screen, event tcell.Event) int {

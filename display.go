@@ -23,7 +23,7 @@ func (card cardLayout) row(index int) int {
 	return card.y + index*card.spacing
 }
 
-var menuCards = cardLayout{x: 8, y: 8, width: 31, height: 3, spacing: 4, count: 2}
+var menuCards = cardLayout{x: 6, y: 5, width: 35, height: 3, spacing: 4, count: 4}
 
 var (
 	canvasColor = tcell.NewHexColor(0x101222)
@@ -33,10 +33,8 @@ var (
 	frameColor  = tcell.NewHexColor(0x786799)
 	gridColor   = tcell.NewHexColor(0x252840)
 	rewardGold  = tcell.NewHexColor(0xffd553)
-	blockColors = [...]int32{0x26c6da, 0x6486ff, 0xffa44b, 0xffd553, 0x63d98b, 0xcc7cf4, 0xff6786}
-	blockShine  = [...]int32{0xa0f2ff, 0xb4c6ff, 0xffd39b, 0xffefae, 0xb8f9bf, 0xedd0ff, 0xffbdc9}
-	ghostFill   = [...]int32{0x102f3b, 0x1a243f, 0x382a20, 0x383321, 0x193227, 0x2c223e, 0x381e2b}
-	ghostEdge   = [...]int32{0x25606c, 0x3a4e80, 0x795437, 0x776637, 0x376b50, 0x694778, 0x783f51}
+	blockColors = [...]int32{0x26c6da, 0x6486ff, 0xffa44b, 0xffd553, 0x63d98b, 0xcc7cf4, 0xff6786, 0xd0dff0, 0xde7760, 0x95b351, 0xdf5b49, 0xab6c34, 0x69758d, 0x424a61}
+	blockShine  = [...]int32{0xa0f2ff, 0xb4c6ff, 0xffd39b, 0xffefae, 0xb8f9bf, 0xedd0ff, 0xffbdc9, 0xffffff, 0xffbda5, 0xc8e48b, 0xffd090, 0xffd995, 0xe3ecff, 0xa0aac0}
 )
 
 type display struct {
@@ -44,7 +42,7 @@ type display struct {
 	x, y   int
 }
 
-func draw(screen tcell.Screen, g *game, audio *soundPlayer, best int, saved bool) {
+func draw(screen tcell.Screen, g *game, audio *soundPlayer, best [modeCount]int, saved [modeCount]bool) {
 	width, height := screen.Size()
 	screen.SetStyle(tcell.StyleDefault.Background(canvasColor))
 	screen.Clear()
@@ -76,14 +74,26 @@ func draw(screen tcell.Screen, g *game, audio *soundPlayer, best int, saved bool
 		return
 	}
 
+	if g.mode == mixMode {
+		d.text(0, 1, "아케이드 모드", rewardGold, canvasColor)
+	}
 	d.frame(0, 2, 22, 22, "")
 	d.frame(24, 2, 23, 6, "기록")
-	d.frame(24, 9, 23, 6, "다음 블록")
+	nextLabel := "다음 블록"
+	switch g.nextPower.resolved(g.next).Kind {
+	case bombID:
+		nextLabel = "다음: 폭탄"
+	case sandID:
+		nextLabel = "다음: 모래"
+	}
+	d.frame(24, 9, 23, 6, nextLabel)
 	d.frame(24, 16, 23, 8, "조작")
 
 	for y, row := range g.board {
 		for x, id := range row {
 			switch {
+			case g.clearing[y] && id == bombID:
+				d.block(1+2*x, 3+y, id)
 			case g.clearing[y] && g.clearFrame == 0:
 				d.text(1+2*x, 3+y, "▌ ", accentColor, textColor)
 			case id == 0 || g.clearing[y] && (x < g.clearFrame || x >= boardWidth-g.clearFrame):
@@ -91,30 +101,24 @@ func draw(screen tcell.Screen, g *game, audio *soundPlayer, best int, saved bool
 			case g.clearing[y]:
 				d.text(1+2*x, 3+y, "▌ ", textColor, frameColor)
 			default:
-				d.block(1+2*x, 3+y, id, false)
+				d.block(1+2*x, 3+y, id)
 			}
 		}
 	}
 
 	if !g.over && g.clearCount == 0 && g.spawnAt.IsZero() {
-		d.drawPiece(g.landing(), true)
 		p := g.current
 		if g.dropping() {
 			offset := min(g.dropDistance-1, int(g.dropOffset(time.Now())))
-			if offset > 0 {
-				trail := p
-				trail.origin.y += max(0, offset-2)
-				d.drawPiece(trail, true)
-			}
 			p.origin.y += offset
 		}
-		d.drawPiece(p, false)
+		d.drawPiece(p, g.currentPower)
 	}
 
 	for i, stat := range [...]struct {
 		label string
 		value int
-	}{{"점수", g.score}, {"최고 기록", best}, {"줄", g.lines}, {"레벨", g.level()}} {
+	}{{"점수", g.score}, {"최고 기록", best[g.mode]}, {"줄", g.lines}, {"레벨", g.level()}} {
 		value := strconv.Itoa(stat.value)
 		d.text(26, 3+i, stat.label, textColor, canvasColor)
 		d.text(45-len(value), 3+i, value, accentColor, canvasColor)
@@ -129,15 +133,15 @@ func draw(screen tcell.Screen, g *game, audio *soundPlayer, best int, saved bool
 		}
 	}
 
-	next := shapes[g.next-1]
+	next := shapes[g.next-1][:pieceSize(g.next)]
 	left, right := next[0].x, next[0].x
 	top, bottom := next[0].y, next[0].y
 	for _, cell := range next {
 		left, right = min(left, cell.x), max(right, cell.x)
 		top, bottom = min(top, cell.y), max(bottom, cell.y)
 	}
-	for _, cell := range next {
-		d.block(35-(right-left+1)+(cell.x-left)*2, 10+(4-(bottom-top+1))/2+cell.y-top, g.next, false)
+	for i, cell := range next {
+		d.block(35-(right-left+1)+(cell.x-left)*2, 10+(4-(bottom-top+1))/2+cell.y-top, g.nextPower.tileID(g.next, i))
 	}
 
 	for i, control := range [...][2]string{
@@ -170,18 +174,16 @@ func (d display) rewardBanner(y, frame int, color tcell.Color, label string) {
 	}
 }
 
-func (d display) startMenu(best int, saved bool) {
-	d.frame(3, 3, 41, 19, "")
-	for _, cell := range shapes[5] {
-		d.block(20+2*cell.x, 5+cell.y, 6, false)
-	}
-	labels := []string{"1  새 게임"}
-	if saved {
-		labels = append(labels, "2  이어하기")
-	}
+func (d display) startMenu(best [modeCount]int, saved [modeCount]bool) {
+	d.frame(3, 3, 41, 21, "게임 선택")
+	labels := [...]string{"1  클래식 새 게임", "2  클래식 이어하기", "3  아케이드 새 게임", "4  아케이드 이어하기"}
 	for i, label := range labels {
+		mode := gameMode(i / 2)
+		if i%2 == 1 && !saved[mode] {
+			continue
+		}
 		color := accentColor
-		if i == 1 {
+		if mode == mixMode {
 			color = rewardGold
 		}
 		top := menuCards.row(i)
@@ -189,12 +191,15 @@ func (d display) startMenu(best int, saved bool) {
 			d.text(menuCards.x, top+y, strings.Repeat(" ", menuCards.width), canvasColor, color)
 		}
 		d.text(menuCards.x+2, top+1, label, canvasColor, color)
+		if i%2 == 0 {
+			score := fmt.Sprintf("최고 %d", best[mode])
+			d.text(menuCards.x+menuCards.width-2-runewidth.StringWidth(score), top+1, score, canvasColor, color)
+		}
 	}
-	d.center(17, fmt.Sprintf("최고 기록 %d", best), textColor)
-	if saved {
-		d.center(19, "Enter 이어하기 · Q 종료", textColor)
+	if saved[classicMode] {
+		d.center(22, "Enter 클래식 이어하기 · Q 종료", textColor)
 	} else {
-		d.center(19, "Enter 새 게임 · Q 종료", textColor)
+		d.center(22, "Enter 클래식 시작 · Q 종료", textColor)
 	}
 }
 
@@ -215,22 +220,33 @@ func (d display) frame(x, y, width, height int, title string) {
 	}
 }
 
-func (d display) drawPiece(p piece, ghost bool) {
-	for _, cell := range p.cells {
+func (d display) drawPiece(p piece, power piecePower) {
+	for i, cell := range p.points() {
 		x, y := p.origin.x+cell.x, p.origin.y+cell.y
 		if y < 0 {
 			continue
 		}
-		d.block(1+2*x, 3+y, p.id, ghost)
+		d.block(1+2*x, 3+y, power.tileID(p.id, i))
 	}
 }
 
-func (d display) block(x, y, id int, ghost bool) {
-	edge, fill := blockShine[id-1], blockColors[id-1]
-	if ghost {
-		edge, fill = ghostEdge[id-1], ghostFill[id-1]
+func (d display) block(x, y, id int) {
+	index := id - 1
+	if id >= firstNewShapeID {
+		index = (id - firstNewShapeID) % classicShapes
 	}
-	d.text(x, y, "▌ ", tcell.NewHexColor(edge), tcell.NewHexColor(fill))
+	if index < 0 || index >= len(blockColors) {
+		return
+	}
+	edge, fill := blockShine[index], blockColors[index]
+	glyph := "▌ "
+	switch id {
+	case bombID:
+		glyph = "* "
+	case sandID:
+		glyph = ": "
+	}
+	d.text(x, y, glyph, tcell.NewHexColor(edge), tcell.NewHexColor(fill))
 }
 
 func (d display) banner(title, hint string) {

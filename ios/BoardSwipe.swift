@@ -1,64 +1,96 @@
 import Foundation
 
 struct BoardSwipe {
-    private enum Axis { case horizontal, vertical }
-    private static let tapSlop: CGFloat = 9
-    private var axis: Axis?
+    private static let horizontalStart: CGFloat = 0.35
+    private static let tapSlop: CGFloat = 7
+    private static let verticalStart: CGFloat = 2.5
+    private static let flickWindow: TimeInterval = 0.25
+    private var horizontal = false
     private var started: Date?
     private var anchor: CGFloat = 0
+    private var lastX: CGFloat = 0
+    private var lastMotion: Date?
+    private var horizontalSpeed: CGFloat = 0
+    private var lastHorizontalStep: Date?
+    private var moved = false
+    private var peakHorizontalTravel: CGFloat = 0
 
-    mutating func update(translation: CGSize, predicted: CGSize, time: Date, cell: CGFloat, sensitivity: CGFloat = 1) -> [String] {
-        if started == nil { started = time }
-        chooseAxis(translation)
-        switch axis {
-        case .horizontal:
-            return steps(toward: translation.width, size: cell * 0.8 / max(0.5, min(2, sensitivity)), positive: "right", negative: "left")
-        case .vertical:
-            guard let started, time.timeIntervalSince(started) >= 0.14,
-                  !isFlick(translation, predicted: predicted, cell: cell) else { return [] }
-            return steps(toward: max(anchor, translation.height), size: cell, positive: "down", negative: "down")
-        case nil:
-            return []
+    mutating func update(translation: CGSize, time: Date, cell: CGFloat) -> [String] {
+        if started == nil { started = time; lastMotion = time }
+        let changedX = translation.width != lastX
+        if changedX {
+            let dt = time.timeIntervalSince(lastMotion ?? time)
+            let sampleTime = CGFloat(max(1.0 / 120, min(0.05, dt)))
+            let speed = abs(translation.width - lastX) / sampleTime
+            horizontalSpeed = max(speed, horizontalSpeed * CGFloat(exp(-max(0, dt) / 0.055)))
+            lastMotion = time
+            lastX = translation.width
         }
-    }
+        // Tiny, slow drags can steer immediately; a flick needs more travel per cell.
+        let fast = min(1, max(0, (horizontalSpeed - 75) / 200))
+        let firstDistance = Self.horizontalStart + fast * (max(5, cell * 0.17) - Self.horizontalStart)
 
-    mutating func finish(translation: CGSize, predicted: CGSize, time: Date, cell: CGFloat, sensitivity: CGFloat = 1) -> [String] {
-        defer { self = Self() }
-        chooseAxis(translation)
-        switch axis {
-        case .horizontal:
-            let moves = steps(toward: translation.width, size: cell * 0.8 / max(0.5, min(2, sensitivity)), positive: "right", negative: "left")
-            return moves
-        case .vertical:
-            let elapsed = time.timeIntervalSince(started ?? time)
-            let quickSwipe = elapsed <= 0.18 && translation.height >= max(48, cell * 1.8)
-            if isFlick(translation, predicted: predicted, cell: cell) || quickSwipe {
-                return ["drop"]
-            }
-            return steps(toward: max(anchor, translation.height), size: cell, positive: "down", negative: "down")
-        case nil:
-            if time.timeIntervalSince(started ?? time) <= 0.28 { return ["rotate"] }
-            return []
-        }
-    }
-
-    private mutating func chooseAxis(_ translation: CGSize) {
-        guard axis == nil else { return }
         let x = abs(translation.width)
         let y = abs(translation.height)
-        guard max(x, y) >= Self.tapSlop else { return }
-        axis = x >= y ? .horizontal : .vertical
+        peakHorizontalTravel = max(peakHorizontalTravel, x)
+        if max(x, y) >= Self.tapSlop { moved = true }
+
+        let fastStep = max(11, cell * 0.5)
+        var commands: [String] = []
+        if !horizontal {
+            // A deliberate diagonal can lead sideways even past 45 degrees.
+            // Subpoint motion stays tighter so small near-vertical jitter cannot steal a tap.
+            let horizontalBias: CGFloat = x < 0.75 ? 1.0 : 0.73
+            if x >= Self.horizontalStart && x >= y * horizontalBias {
+                // A short, quick swipe that misses the movement threshold is not a tap.
+                if x >= 2 { moved = true }
+                if x >= firstDistance {
+                    moved = true
+                    horizontal = true
+                    let remainder = fast * min(fastStep * 0.5, x - firstDistance)
+                    anchor = translation.width - (translation.width > 0 ? remainder : -remainder)
+                    lastHorizontalStep = time
+                    return [translation.width < 0 ? "left" : "right"]
+                }
+            }
+        } else {
+            let slowStep = max(6, cell * 0.28)
+            let step = slowStep + (fastStep - slowStep) * fast
+            let delta = translation.width - anchor
+            let interval = 0.055 - Double(fast) * 0.043
+            if changedX, abs(delta) >= step,
+               time.timeIntervalSince(lastHorizontalStep ?? time) >= interval {
+                // Carry a small fast-motion remainder without allowing catch-up bursts.
+                let remainder = fast * min(step * 0.5, abs(delta) - step)
+                anchor = translation.width - (delta > 0 ? remainder : -remainder)
+                lastHorizontalStep = time
+                commands.append(delta > 0 ? "right" : "left")
+            }
+        }
+        return commands
     }
 
-    private func isFlick(_ translation: CGSize, predicted: CGSize, cell: CGFloat) -> Bool {
-        translation.height >= max(24, cell * 0.9) &&
-            predicted.height - translation.height >= max(36, cell * 1.3)
-    }
-
-    private mutating func steps(toward position: CGFloat, size: CGFloat, positive: String, negative: String) -> [String] {
-        let count = Int((position - anchor) / size)
-        guard count != 0 else { return [] }
-        anchor += CGFloat(count) * size
-        return Array(repeating: count > 0 ? positive : negative, count: abs(count))
+    mutating func finish(translation: CGSize, time: Date, cell: CGFloat) -> [String] {
+        defer { self = Self() }
+        let commands = update(translation: translation, time: time, cell: cell)
+        let elapsed = time.timeIntervalSince(started ?? time)
+        if horizontal, commands.isEmpty, horizontalSpeed >= 250, elapsed <= 0.18,
+           let lastMotion, time.timeIntervalSince(lastMotion) <= 0.04 {
+            // The last delivered position can arrive before the interval expires.
+            // Count one full remaining cell on lift, without adding any inertia.
+            let delta = translation.width - anchor
+            if abs(delta) >= max(11, cell * 0.5) { return [delta > 0 ? "right" : "left"] }
+        }
+        // Decide downward intent on lift. The first samples of a diagonal often
+        // point down before enough sideways travel has registered.
+        let distance = translation.height
+        if !horizontal, distance >= Self.verticalStart, distance > peakHorizontalTravel * 1.40 {
+            let flick = distance >= max(22, cell * 0.72)
+                && elapsed <= Self.flickWindow
+                && distance / max(0.001, elapsed) >= 300
+            return [flick ? "drop" : "down"]
+        }
+        if !moved && elapsed <= 0.28 { return ["rotate"] }
+        return commands
     }
 }

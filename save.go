@@ -13,11 +13,15 @@ const saveVersion = 1
 
 type savedGame struct {
 	Version                           int
+	Mode                              gameMode
+	SpecialBag                        []int `json:",omitempty"`
+	DrawnClassics                     int   `json:",omitempty"`
 	Board                             [boardHeight][boardWidth]int
 	ID                                int
 	Origin                            [2]int
-	Cells                             [4][2]int
+	Cells                             [][2]int
 	Next                              int
+	CurrentPower, NextPower           piecePower
 	Bag                               []int
 	Score, Lines, Streak, ComboMisses int
 	Clearing                          [boardHeight]bool
@@ -38,8 +42,8 @@ func (g *game) snapshot(now, fallAt time.Time) savedGame {
 		return &d
 	}
 	s := savedGame{
-		Version: saveVersion, Board: g.board, ID: g.current.id,
-		Origin: [2]int{g.current.origin.x, g.current.origin.y}, Next: g.next, Bag: g.bag,
+		Version: saveVersion, Mode: g.mode, Board: g.board, ID: g.current.id,
+		Origin: [2]int{g.current.origin.x, g.current.origin.y}, Next: g.next, Bag: g.bag, CurrentPower: g.currentPower, NextPower: g.nextPower,
 		Score: g.score, Lines: g.lines, Streak: g.streak, ComboMisses: g.comboMisses,
 		Clearing: g.clearing, ClearFrame: g.clearFrame, Lock: offset(g.lockAt, lockDelay),
 		Spawn: offset(g.spawnAt, spawnDelay), Fall: min(time.Second, max(0, fallAt.Sub(now))),
@@ -47,42 +51,81 @@ func (g *game) snapshot(now, fallAt time.Time) savedGame {
 	if g.dropping() {
 		s.Drop = offset(g.dropStarted.Add(dropDuration), dropDuration)
 	}
-	for i, c := range g.current.cells {
-		s.Cells[i] = [2]int{c.x, c.y}
+	for _, c := range g.current.points() {
+		s.Cells = append(s.Cells, [2]int{c.x, c.y})
 	}
 	return s
 }
 
 func (s savedGame) restore(now time.Time) *game {
-	validID := func(id int) bool { return id >= 1 && id <= len(shapes) }
-	if s.Version != saveVersion || !validID(s.ID) || !validID(s.Next) ||
+	minOriginX, minOriginY, maxLocal := -3, -4, 4
+	if s.ID >= firstNewShapeID {
+		minOriginX, minOriginY, maxLocal = -4, -8, 5
+	} else if s.ID == 1 {
+		// A Classic I kick can clear a stack two rows up.
+		minOriginY = -5
+	}
+	if s.Version != saveVersion || s.Mode >= modeCount || !s.Mode.validPieceID(s.ID) || !s.Mode.validPieceID(s.Next) ||
+		len(s.Cells) != pieceSize(s.ID) || len(s.SpecialBag) >= legacySpecialCount ||
+		s.DrawnClassics < 0 || s.DrawnClassics > legacyClassicsBetweenSpecials ||
+		s.Mode == classicMode && (len(s.SpecialBag) > 0 || s.DrawnClassics != 0) ||
 		s.Score < 0 || s.Lines < 0 || s.Streak < 0 || s.ComboMisses < 0 || s.ComboMisses >= comboWindow ||
 		s.ClearFrame < 0 || s.ClearFrame > boardWidth/2 || s.Fall < 0 || s.Fall > time.Second ||
-		len(s.Bag) >= len(shapes) || s.Origin[0] < -3 || s.Origin[0] >= boardWidth || s.Origin[1] < -4 || s.Origin[1] >= boardHeight {
+		len(s.Bag) >= classicShapes || s.Origin[0] < minOriginX || s.Origin[0] >= boardWidth ||
+		s.Origin[1] < minOriginY || s.Origin[1] >= boardHeight {
 		return nil
 	}
-	var seen [len(shapes)]bool
+	// Retain the board, timers, current piece and preview when carrying a v1
+	// run forward. Retire only armor and the old future-only mixed bag.
+	if s.Mode == mixMode {
+		if s.ID == armorID {
+			s.ID = dotID
+		}
+		if s.Next == armorID {
+			s.Next = dotID
+		}
+		if s.CurrentPower.Kind == armorID {
+			s.CurrentPower = piecePower{}
+		}
+		if s.NextPower.Kind == armorID {
+			s.NextPower = piecePower{}
+		}
+	}
+	if !s.CurrentPower.valid(s.Mode, s.ID) || !s.NextPower.valid(s.Mode, s.Next) {
+		return nil
+	}
+	var seen [classicShapes]bool
 	for _, id := range s.Bag {
 		if id < 0 || id >= len(seen) || seen[id] {
 			return nil
 		}
 		seen[id] = true
 	}
+	var specials [legacySpecialCount]bool
+	for _, id := range s.SpecialBag {
+		if id < 0 || id >= legacySpecialCount || specials[id] {
+			return nil
+		}
+		specials[id] = true
+	}
 	p := piece{id: s.ID, origin: point{s.Origin[0], s.Origin[1]}}
-	var used [4][4]bool
+	var used [5][5]bool
 	for i, c := range s.Cells {
-		if c[0] < 0 || c[0] >= 4 || c[1] < 0 || c[1] >= 4 || used[c[0]][c[1]] {
+		if c[0] < 0 || c[0] >= maxLocal || c[1] < 0 || c[1] >= maxLocal || used[c[0]][c[1]] {
 			return nil
 		}
 		used[c[0]][c[1]] = true
 		p.cells[i] = point{c[0], c[1]}
 	}
-	g := &game{board: s.Board, current: p, next: s.Next, bag: s.Bag, score: s.Score, lines: s.Lines,
+	g := &game{mode: s.Mode, board: s.Board, current: p, currentPower: s.CurrentPower, next: s.Next, nextPower: s.NextPower, bag: s.Bag, score: s.Score, lines: s.Lines,
 		streak: s.Streak, comboMisses: s.ComboMisses, clearing: s.Clearing, clearFrame: s.ClearFrame}
 	for y, row := range s.Board {
-		for _, id := range row {
-			if id < 0 || id > len(shapes) || s.Clearing[y] && id == 0 {
+		for x, id := range row {
+			if !s.Mode.validCellID(id) || s.Clearing[y] && id == 0 {
 				return nil
+			}
+			if id == armorID || id == crackedID {
+				g.board[y][x] = dotID
 			}
 		}
 		if s.Clearing[y] {
@@ -126,13 +169,18 @@ func (s savedGame) restore(now time.Time) *game {
 }
 
 type runStore struct {
+	mode gameMode
 	path string
 	data []byte
 }
 
-func defaultRunPath() string {
+func defaultRunPath(mode gameMode) string {
+	filename := "classic-run-v1.json"
+	if mode == mixMode {
+		filename = "mix-run-v1.json"
+	}
 	if dir, err := os.UserConfigDir(); err == nil {
-		return filepath.Join(dir, "pixel-tetris", "classic-run-v1.json")
+		return filepath.Join(dir, "pixel-tetris", filename)
 	}
 	return ""
 }
@@ -155,7 +203,7 @@ func (r runStore) load(now time.Time) (*game, time.Duration) {
 		return nil, 0
 	}
 	g := s.restore(now)
-	if g == nil {
+	if g == nil || g.mode != r.mode {
 		return nil, 0
 	}
 	return g, s.Fall
@@ -163,7 +211,7 @@ func (r runStore) load(now time.Time) (*game, time.Duration) {
 
 // The engine replaces the whole snapshot so relaunch never sees a half-written board.
 func (r *runStore) save(g *game, now, fallAt time.Time) error {
-	if g == nil || r.path == "" {
+	if g == nil || g.mode != r.mode || r.path == "" {
 		return nil
 	}
 	if g.over {

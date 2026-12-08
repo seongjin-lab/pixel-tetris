@@ -3,17 +3,43 @@ import Combine
 import SwiftUI
 import UIKit
 
-private let backdrop = Color(rgb: 0x101222)
-private let well = Color(rgb: 0x090b16)
-private let ink = Color(rgb: 0xe4dbfb)
-private let accent = Color(rgb: 0xdd8dff)
-private let frameColor = Color(rgb: 0x786799)
-private let gold = Color(rgb: 0xffd553)
+private let backdrop = ArcadeSkin.backdrop
+private let well = ArcadeSkin.well
+private let ink = ArcadeSkin.ink
+private let accent = ArcadeSkin.lilac
+private let frameColor = ArcadeSkin.seam
+private let gold = ArcadeSkin.amber
 
-private let fills = [0x26c6da, 0x6486ff, 0xffa44b, 0xffd553, 0x63d98b, 0xcc7cf4, 0xff6786].map { Color(rgb: $0) }
-private let edges = [0xa0f2ff, 0xb4c6ff, 0xffd39b, 0xffefae, 0xb8f9bf, 0xedd0ff, 0xffbdc9].map { Color(rgb: $0) }
-private let ghostFills = [0x102f3b, 0x1a243f, 0x382a20, 0x383321, 0x193227, 0x2c223e, 0x381e2b].map { Color(rgb: $0) }
-private let ghostEdges = [0x25606c, 0x3a4e80, 0x795437, 0x776637, 0x376b50, 0x694778, 0x783f51].map { Color(rgb: $0) }
+private let fills = [0x26c6da, 0x6486ff, 0xffa44b, 0xffd553, 0x63d98b, 0xcc7cf4, 0xff6786, 0xd0dff0, 0xde7760, 0x95b351, 0xdf5b49, 0xab6c34].map { Color(rgb: $0) }
+private let edges = [0xa0f2ff, 0xb4c6ff, 0xffd39b, 0xffefae, 0xb8f9bf, 0xedd0ff, 0xffbdc9, 0xffffff, 0xffbda5, 0xc8e48b, 0xffd090, 0xffd995].map { Color(rgb: $0) }
+
+
+private enum ArcadeTile {
+    static let bomb = 11, sand = 12
+    static let clearFlash = 15, clearDim = 16
+
+    static func name(_ id: Int?) -> String? {
+        switch id {
+        case bomb: return "폭탄"
+        case sand: return "모래"
+        default: return nil
+        }
+    }
+}
+
+private struct ArcadeImpact: Decodable {
+    let trails: [[[Int]]]?
+    let bombs: [BombBurst]?
+}
+
+private struct BombBurst: Decodable {
+    let center: [Int]
+    let cells: [[Int]]
+    let debris: [[Int]]?
+    let wave: Int?
+
+    var delay: TimeInterval { min(0.32, Double(wave ?? 0) * 0.075) }
+}
 
 private extension Color {
     init(rgb: Int) {
@@ -25,105 +51,125 @@ private extension Color {
 
 private struct Frame: Decodable {
     let feedback: String
+    let mixed: Bool
 
-    let cells, next: [Int]
-    let score, lines, level, combo, comboPoints, multi, linePoints: Int
+    let cells, next, nextTiles: [Int]
+    let nextPower: Int?
+    let score, level, combo, comboPoints, multi, linePoints: Int
     let paused, over, bright: Bool
     let sounds: [String]?
     let drop: DropFrame?
+    let impact: ArcadeImpact?
 }
 
 private struct DropFrame: Decodable {
     let id: Int
     let cells: [[Int]]
+    let tiles: [Int]
     let offset: CGFloat
 }
 
 @main
 struct PixelTetrisApp: App {
+    init() {
+        // Explicit maintenance launch only; installing or updating never resets records.
+        if ProcessInfo.processInfo.arguments.contains("--reset-local-best-scores") {
+            UserDefaults.standard.set(0, forKey: "classicHighScore")
+            UserDefaults.standard.set(0, forKey: "mixHighScore")
+            print("Pixel Tetris: both local best scores reset")
+        }
+    }
+
     var body: some Scene {
         WindowGroup { GameView().preferredColorScheme(.dark) }
     }
 }
 
 private struct GameView: View {
+    private enum Popup {
+        case settings, help, paused, gameOver
+    }
+
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.displayScale) private var displayScale
     @State private var frame: Frame?
-    @State private var swipe = SwipeInput()
-    @GestureState private var touching = false
+    @State private var sandTrails: [[[Int]]] = []
+    @State private var sandStarted = Date.distantPast
+    @State private var blastBursts: [BombBurst] = []
+    @State private var blastStarted = Date.distantPast
+    private let sandImpactDuration: TimeInterval = 0.24
     @State private var movementFeedback = MovementFeedback()
     @State private var rotationFeedback = UIImpactFeedbackGenerator(style: .light)
     @State private var landingFeedback = UIImpactFeedbackGenerator(style: .medium)
+    @State private var blastFeedback = UIImpactFeedbackGenerator(style: .heavy)
     @State private var clearFeedback = UINotificationFeedbackGenerator()
     @StateObject private var clock = GameClock()
     @StateObject private var audio = GameAudio()
     private let decoder = JSONDecoder()
     @AppStorage("classicHighScore") private var classicBest = 0
     @State private var hasSavedGame = false
-    @State private var showingSettings = false
+    @State private var hasSavedMix = false
+    @AppStorage("mixHighScore") private var mixBest = 0
+    @State private var requestedPopup: Popup?
     @State private var resumeAfterSettings = false
-    @AppStorage("buttonControls") private var buttonControls = false
-    @AppStorage("horizontalSensitivity") private var horizontalSensitivity = 1.0
     @AppStorage("soundEnabled") private var soundEnabled = true
 
     var body: some View {
-        GeometryReader { geometry in
-            let panelWidth = min(500, geometry.size.width - 24)
-            let cell = floor(min(panelWidth / 10, (geometry.size.height - 157) / 20))
-            VStack(spacing: buttonControls ? 6 : 8) {
-                if buttonControls {
-                    HStack(spacing: 4) {
-                        statusBar
-                        if let frame {
-                            iconButton(frame.paused ? "play.fill" : "pause.fill", frame.paused ? "계속" : "일시정지") {
-                                action("pause")
-                            }.disabled(frame.over)
-                        }
-                        iconButton("gearshape.fill", "설정") { openSettings() }
-                    }.frame(height: 44)
-                } else {
-                    header.frame(height: 44)
-                    statusBar.frame(height: 49)
-                }
-                board(cell)
-                if buttonControls {
-                    ConsoleControls { action($0, buttonInput: true) }
-                        .frame(height: 100)
-                        .disabled(frame == nil || frame?.paused == true || frame?.over == true ||
-                                  showingSettings || scenePhase != .active)
-                } else {
-                    footer.frame(height: 32)
-                }
+        Group {
+            if frame == nil {
+                MainMenuView(classicBest: classicBest, arcadeBest: mixBest,
+                             hasClassicSave: hasSavedGame, hasArcadeSave: hasSavedMix,
+                             onAction: action, onSettings: openSettings,
+                             onHelp: { requestedPopup = .help })
+            } else {
+                gameplayScreen
             }
-            .frame(width: panelWidth)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .allowsHitTesting(activePopup == nil)
+        .accessibilityHidden(activePopup != nil)
+        .overlay {
+            if let popup = activePopup {
+                popupLayer(popup).ignoresSafeArea()
+            }
         }
         .background(backdrop.ignoresSafeArea())
-        .sheet(isPresented: $showingSettings, onDismiss: {
-            swipe.reset()
-            if resumeAfterSettings && scenePhase == .active && frame?.paused == true {
-                action("pause")
-            }
-            resumeAfterSettings = false
-        }) { settings }
         .onAppear {
             let directory = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
-            if let path = directory?.appendingPathComponent("pixel-tetris/classic-run-v1.json").path {
-                path.withCString { PTSetSavePath($0) }
+            if let directory {
+                let saveDir = directory.appendingPathComponent("pixel-tetris", isDirectory: true)
+                saveDir.appendingPathComponent("classic-run-v1.json").path.withCString { PTSetSavePath(0, $0) }
+                saveDir.appendingPathComponent("mix-run-v1.json").path.withCString { PTSetSavePath(1, $0) }
             }
-            hasSavedGame = PTCanResume() != 0
+            refreshContinues()
             audio.prepare()
             movementFeedback.prepare()
             rotationFeedback.prepare()
             landingFeedback.prepare()
+            blastFeedback.prepare()
             clearFeedback.prepare()
             clock.start { action("tick") }
             if frame != nil { clock.schedule(after: PTNextTick()) }
         }
+        .task(id: sandStarted) {
+            guard !sandTrails.isEmpty else { return }
+            let duration = max(0, sandStarted.timeIntervalSinceNow) + sandImpactDuration
+            do {
+                try await Task.sleep(for: .seconds(duration))
+                sandTrails = []
+            } catch { }
+        }
+        .task(id: blastStarted) {
+            guard !blastBursts.isEmpty else { return }
+            let duration = (blastBursts.map(\.delay).max() ?? 0) + PixelBlast.duration
+            do {
+                try await Task.sleep(for: .seconds(duration))
+                blastBursts = []
+            } catch { }
+        }
         .onDisappear { clock.stop(); audio.stop() }
         .onChange(of: scenePhase) { _, phase in
             if phase != .active {
-                swipe.reset()
                 action("background")
                 clock.schedule(after: -1)
                 audio.stop()
@@ -131,151 +177,370 @@ private struct GameView: View {
         }
     }
 
-    private var header: some View {
-        HStack(spacing: 8) {
-            Text("▰  픽셀 테트리스")
-                .font(.system(size: 19, weight: .heavy, design: .monospaced))
-                .foregroundStyle(accent)
-                .lineLimit(1)
-                .minimumScaleFactor(0.65)
-            Spacer(minLength: 0)
-            if let frame {
-                iconButton(frame.paused ? "play.fill" : "pause.fill", frame.paused ? "계속" : "일시정지") {
+    private var gameplayScreen: some View {
+        GeometryReader { geometry in
+            let availableWidth = min(510, max(64, geometry.size.width - 18))
+            let cabinetHeight = min(max(150, geometry.size.height - 12), availableWidth * 2.22)
+            let touchPadHeight = min(152, max(112, cabinetHeight * 0.19))
+            // Keep the cabinet width and gesture sensitivity from the previous layout.
+            let referenceBoardHeight = max(20, cabinetHeight - 58 - 78 - 26)
+            let gestureCell = max(1, min((availableWidth - 24) / 10, referenceBoardHeight / 20).rounded(.down))
+            let cabinetWidth = min(availableWidth, max(318, gestureCell * 10 + 66))
+            let sidebarWidth = min(80, max(62, cabinetWidth * 0.205))
+            let sidebarGap: CGFloat = 8
+            let gridWidth = cabinetWidth - 24 - sidebarWidth - sidebarGap
+            let toolbarHeight: CGFloat = 44
+            let gridHeight = cabinetHeight - touchPadHeight - toolbarHeight - 26
+            let cell = max(1, min(gridWidth / 10, gridHeight / 20).rounded(.down))
+            let boardHeight = cell * 20
+            let rim = PixelCorner(step: 4)
+
+            VStack(spacing: 5) {
+                iconButton("gearshape.fill", "환경설정") { openSettings() }
+                    .accessibilityIdentifier("hud-settings")
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                    .frame(height: toolbarHeight)
+
+                VStack(spacing: 5) {
+                    board(cell)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .overlay(alignment: .trailing) {
+                            sidebar
+                                .frame(width: sidebarWidth, height: boardHeight)
+                                .allowsHitTesting(false)
+                        }
+                    touchPad.frame(height: touchPadHeight)
+                }
+                .overlay {
+                    // The board, sidebar and lower pad share one uninterrupted touch surface.
+                    if acceptsTouch {
+                        BoardTouchSurface(cell: gestureCell) { action($0) }
+                    }
+                }
+            }
+            .frame(width: cabinetWidth - 24)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .background {
+                rim.fill(ArcadeSkin.color(0x21152c).opacity(0.34))
+                rim.inset(by: 3).strokeBorder(ArcadeSkin.seam.opacity(0.27), lineWidth: 1)
+            }
+            .overlay {
+                rim.strokeBorder(ArcadeSkin.seam, lineWidth: 2)
+                    .allowsHitTesting(false)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .background {
+            GeometryReader { viewport in
+                Image("DuskValley")
+                    .resizable()
+                    .interpolation(.none)
+                    .scaledToFill()
+                    .frame(width: viewport.size.width, height: viewport.size.height)
+                    .clipped()
+                    .overlay {
+                        LinearGradient(stops: [
+                            .init(color: .black.opacity(0.18), location: 0),
+                            .init(color: .black.opacity(0.05), location: 0.40),
+                            .init(color: .black.opacity(0.25), location: 1)
+                        ], startPoint: .top, endPoint: .bottom)
+                    }
+            }
+            .ignoresSafeArea()
+            .accessibilityHidden(true)
+            .allowsHitTesting(false)
+        }
+    }
+
+    private var activePopup: Popup? {
+        if let requestedPopup { return requestedPopup }
+        if frame?.over == true { return .gameOver }
+        if frame?.paused == true { return .paused }
+        return nil
+    }
+
+    private func popupLayer(_ popup: Popup) -> some View {
+        GeometryReader { screen in
+            ZStack {
+                Color.black.opacity(0.68)
+                    .contentShape(Rectangle())
+                    .onTapGesture { dismissPopup(popup) }
+                    .accessibilityHidden(true)
+                popupContent(popup, height: screen.size.height)
+                    .frame(width: min(344, screen.size.width - 40))
+                    .position(x: screen.size.width / 2, y: screen.size.height / 2)
+            }
+        }
+    }
+
+    private func dismissPopup(_ popup: Popup) {
+        switch popup {
+        case .settings: closeSettings()
+        case .help: requestedPopup = nil
+        case .paused: action("pause")
+        case .gameOver: showMenu()
+        }
+    }
+
+    @ViewBuilder
+    private func popupContent(_ popup: Popup, height: CGFloat) -> some View {
+        switch popup {
+        case .settings:
+            popupCard("환경설정", icon: "gearshape.fill", id: "settings", close: { closeSettings() }) {
+                settingsRow("효과음", icon: soundEnabled ? "speaker.wave.2.fill" : "speaker.slash.fill",
+                            detail: soundEnabled ? "켜짐" : "꺼짐", id: "settings-sound") {
+                    soundEnabled.toggle()
+                }
+                if frame != nil {
+                    settingsRow("다시 시작", icon: "arrow.counterclockwise", id: "settings-restart") {
+                        action("restart")
+                        closeSettings(resuming: false)
+                    }
+                    settingsRow("메인 화면", icon: "house.fill", id: "settings-menu") {
+                        showMenu()
+                        closeSettings(resuming: false)
+                    }
+                }
+            }
+        case .help:
+            popupCard("게임 방법", icon: "questionmark.circle", id: "help", close: { requestedPopup = nil }) {
+                ViewThatFits(in: .vertical) {
+                    HowToPlayView().fixedSize(horizontal: false, vertical: true)
+                    ScrollView {
+                        HowToPlayView()
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .scrollBounceBehavior(.basedOnSize)
+                }
+                .frame(maxHeight: min(518, max(160, height - 165)))
+            }
+        case .paused:
+            popupCard("일시정지", icon: "pause.fill", id: "pause") {
+                settingsRow("계속하기", icon: "play.fill", id: "pause", prominent: true) {
                     action("pause")
                 }
-                .disabled(frame.over)
-                iconButton("arrow.counterclockwise", "다시 시작") { action("restart") }
-                iconButton("house.fill", "메인 메뉴") { showMenu() }
+                settingsRow("메인 화면", icon: "house.fill", id: "pause-menu") {
+                    showMenu()
+                }
             }
-            iconButton("gearshape.fill", "설정") { openSettings() }
+        case .gameOver:
+            if let ended = frame {
+                popupCard("게임 종료", icon: "flag.checkered", id: "game-over") {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("최종 점수")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(ink.opacity(0.65))
+                            Text(ended.score, format: .number)
+                                .font(.system(.largeTitle, design: .monospaced).weight(.heavy))
+                                .foregroundStyle(ink)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.46)
+                                .accessibilityIdentifier("game-over-score")
+                            bestRecord(ended.mixed ? mixBest : classicBest, id: "game-over-best")
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.horizontal, 4)
+                    .padding(.bottom, 6)
+                    settingsRow("다시 시작", icon: "arrow.counterclockwise", id: "restart", prominent: true) {
+                        action("restart")
+                    }
+                    settingsRow("메인 화면", icon: "house.fill", id: "game-over-menu") {
+                        showMenu()
+                    }
+                }
+            }
         }
-        .frame(maxWidth: 500)
+    }
+
+    private func popupCard<Content: View>(_ title: String, icon: String, id: String,
+                                          close: (() -> Void)? = nil,
+                                          @ViewBuilder content: () -> Content) -> some View {
+        let rim = PixelCorner(step: 4)
+        let layout = VStack(alignment: .leading, spacing: 13) {
+            HStack(spacing: 10) {
+                Image(systemName: icon)
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundStyle(accent)
+                    .frame(width: 37, height: 37)
+                    .background { PixelCorner(step: 2).fill(accent.opacity(0.13)) }
+                    .accessibilityHidden(true)
+                Text(title)
+                    .font(.system(.title3, design: .monospaced).weight(.heavy))
+                    .foregroundStyle(ink)
+                    .accessibilityAddTraits(.isHeader)
+                    .accessibilityIdentifier(id + "-title")
+                Spacer(minLength: 0)
+                if let close {
+                    Button(action: close) {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 15, weight: .bold))
+                            .foregroundStyle(ink)
+                            .frame(width: 44, height: 44)
+                            .background { PixelCorner(step: 2).fill(ArcadeSkin.key.opacity(0.55)) }
+                    }
+                    .buttonStyle(PixelButton())
+                    .accessibilityLabel("닫기")
+                    .accessibilityIdentifier(id + "-close")
+                }
+            }
+            Rectangle().fill(frameColor.opacity(0.45)).frame(height: 1)
+                .accessibilityHidden(true)
+            content()
+        }
+        .padding(17)
+        .frame(maxWidth: .infinity)
+        .background {
+            rim.fill(LinearGradient(colors: [ArcadeSkin.cabinet, backdrop],
+                                    startPoint: .topLeading, endPoint: .bottomTrailing))
+            Color.clear.contentShape(Rectangle()).onTapGesture { }
+        }
+        .overlay {
+            rim.strokeBorder(frameColor.opacity(0.9), lineWidth: 1.5)
+                .allowsHitTesting(false)
+        }
+        .shadow(color: .black.opacity(0.60), radius: 25, y: 13)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier(id + "-popup")
+        return Group {
+            if let close {
+                layout.accessibilityAction(.escape, close)
+            } else {
+                layout
+            }
+        }
     }
 
     private func openSettings() {
         resumeAfterSettings = frame != nil && frame?.paused == false && frame?.over == false
         if resumeAfterSettings { action("pause") }
-        swipe.reset()
         audio.stop()
-        showingSettings = true
+        requestedPopup = .settings
     }
 
-    private var settings: some View {
-        NavigationStack {
-            Form {
-                Section("조작 방식") {
-                    Picker("조작 방식", selection: $buttonControls) {
-                        Text("터치·스와이프").tag(false)
-                        Text("게임패드 버튼").tag(true)
-                    }
-                    .pickerStyle(.segmented)
-                    Text(buttonControls ? "방향키를 길게 누르면 연속 이동합니다. 회전과 즉시 낙하는 오른쪽 버튼을 누르세요." :
-                         "보드를 탭하면 회전하고, 손가락을 좌우로 밀면 이동합니다.")
-                        .font(.footnote).foregroundStyle(.secondary)
-                }
-                Section {
-                    HStack {
-                        Text("좌우 이동 민감도")
-                        Spacer()
-                        Text(String(format: "%.1f배", horizontalSensitivity))
-                            .monospacedDigit().foregroundStyle(accent)
-                    }
-                    Slider(value: $horizontalSensitivity, in: 0.5...2, step: 0.1) {
-                        Text("좌우 이동 민감도")
-                    } minimumValueLabel: {
-                        Text("둔하게").font(.caption)
-                    } maximumValueLabel: {
-                        Text("민감하게").font(.caption)
-                    }.tint(accent)
-                    Button("기본값으로 되돌리기") { horizontalSensitivity = 1 }
-                        .foregroundStyle(accent)
-                } footer: {
-                    Text("터치·스와이프 방식에서 높을수록 손가락을 짧게 움직여도 블록이 이동합니다. 설정은 자동으로 저장됩니다.")
-                }
-                if frame != nil {
-                    Section("게임") {
-                        Button("다시 시작") {
-                            action("restart")
-                            resumeAfterSettings = false
-                            showingSettings = false
-                        }
-                        Button("메인 메뉴") {
-                            showMenu()
-                            resumeAfterSettings = false
-                            showingSettings = false
-                        }
-                    }
-                }
-                Section {
-                    Toggle("효과음", isOn: $soundEnabled).tint(accent)
+    private func closeSettings(resuming: Bool = true) {
+        let shouldResume = resuming && resumeAfterSettings && scenePhase == .active && frame?.paused == true
+        resumeAfterSettings = false
+        requestedPopup = nil
+        if shouldResume { action("pause") }
+    }
+
+    private func settingsRow(_ label: String, icon: String, detail: String? = nil,
+                             id: String, prominent: Bool = false, action: @escaping () -> Void) -> some View {
+        let shape = PixelCorner(step: 2)
+        return Button(action: action) {
+            HStack(spacing: 8) {
+                Label(label, systemImage: icon)
+                    .labelStyle(.titleAndIcon)
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+                if let detail {
+                    Text(detail)
+                        .font(.system(size: 11, weight: .heavy, design: .monospaced))
+                        .foregroundStyle(soundEnabled ? accent : ink.opacity(0.65))
+                        .accessibilityHidden(true)
                 }
             }
-            .navigationTitle("설정")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("완료") { showingSettings = false }
-                        .foregroundStyle(accent)
-                }
-            }
+            .font(.system(size: 14, weight: .semibold, design: .monospaced))
+            .foregroundStyle(prominent ? backdrop : ink)
+            .padding(.horizontal, 9)
+            .frame(minHeight: 44)
+            .background { shape.fill(prominent ? accent : ArcadeSkin.key.opacity(0.55)) }
+            .overlay { shape.strokeBorder(prominent ? accent : frameColor, lineWidth: 1).allowsHitTesting(false) }
         }
-        .presentationDetents([.medium, .large])
+        .buttonStyle(PixelButton())
+        .accessibilityValue(detail ?? "")
+        .accessibilityIdentifier(id)
     }
 
     private func board(_ cell: CGFloat) -> some View {
-        Canvas { context, _ in
-            for row in 0..<20 {
-                for col in 0..<10 {
-                    let rect = CGRect(x: CGFloat(col) * cell, y: CGFloat(row) * cell, width: cell, height: cell)
-                    let id = frame?.cells[row * 10 + col] ?? 0
-                    if id == 0 {
-                        let dot = CGRect(x: rect.midX - 1, y: rect.midY - 1, width: 2, height: 2)
-                        context.fill(Path(dot), with: .color(Color(rgb: 0x252840)))
-                    } else {
-                        tile(context, rect, id)
-                    }
-                }
-            }
-            if let drop = frame?.drop {
-                if drop.offset > 1 {
-                    for point in drop.cells {
-                        tile(context, fallingTile(point, cell, offset: drop.offset - 1.25), -drop.id)
-                    }
-                }
-                for point in drop.cells {
-                    tile(context, fallingTile(point, cell, offset: drop.offset), drop.id)
-                }
-            }
+        TimelineView(.animation(minimumInterval: 1.0 / 60, paused: sandTrails.isEmpty && blastBursts.isEmpty)) { timeline in
+            boardCanvas(cell, date: timeline.date)
         }
         .frame(width: 10 * cell, height: 20 * cell)
         .clipped()
-        .background(well)
-        .overlay { Rectangle().strokeBorder(frameColor, lineWidth: 1) }
-        .overlay(alignment: .top) {
-            if buttonControls, let frame, frame.comboPoints > 0 || frame.multi > 1 {
-                footer.padding(6).background(backdrop.opacity(0.9)).allowsHitTesting(false)
+        .overlay {
+            Rectangle()
+                .strokeBorder(ArcadeSkin.seam, lineWidth: 1.5)
+                .allowsHitTesting(false)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("게임판")
+        .accessibilityIdentifier("arcade-board")
+    }
+
+    private func boardCanvas(_ cell: CGFloat, date: Date) -> some View {
+        Canvas { context, size in
+            context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(ArcadeSkin.color(0x131021).opacity(0.78)))
+            var dots = Path()
+            var accents = Path()
+            let dot = max(1, (cell * 0.072 * displayScale).rounded() / displayScale)
+            for row in 0..<20 {
+                for col in 0..<10 {
+                    let x = ((CGFloat(col) + 0.5) * cell * displayScale).rounded() / displayScale
+                    let y = ((CGFloat(row) + 0.5) * cell * displayScale).rounded() / displayScale
+                    let rect = CGRect(x: x-dot/2, y: y-dot/2, width: dot, height: dot)
+                    if col == 4 || col == 5 || row % 5 == 4 { accents.addRect(rect) }
+                    else { dots.addRect(rect) }
+                }
+            }
+            context.fill(dots, with: .color(ArcadeSkin.color(0xbc96ca).opacity(0.18)))
+            context.fill(accents, with: .color(ArcadeSkin.color(0xcfacd9).opacity(0.24)))
+
+            let elapsed = date.timeIntervalSince(blastStarted)
+            let progress = max(0, min(1, date.timeIntervalSince(sandStarted) / sandImpactDuration))
+            let animatedSand = Set(sandTrails.compactMap { trail -> Int? in
+                guard trail.count > 1, let last = trail.last, progress < 1 else { return nil }
+                return last[1] * 10 + last[0]
+            })
+            for row in 0..<20 {
+                for col in 0..<10 {
+                    let id = frame?.cells[row * 10 + col] ?? 0
+                    if id != 0 && !(id == ArcadeTile.sand && animatedSand.contains(row * 10 + col)) {
+                        tile(context, fallingTile([col, row], cell, offset: 0), id)
+                    }
+                }
+            }
+            if !sandTrails.isEmpty {
+                drawFallingSand(context, cell: cell, trails: sandTrails, progress: progress)
+            }
+            for burst in blastBursts {
+                PixelBlast.draw(context, cell: cell, cells: burst.cells, center: burst.center,
+                                debris: burst.debris ?? [], elapsed: elapsed - burst.delay, displayScale: displayScale)
+            }
+            if let drop = frame?.drop {
+                for (i, point) in drop.cells.enumerated() {
+                    tile(context, fallingTile(point, cell, offset: drop.offset), drop.tiles[i])
+                }
             }
         }
-        .contentShape(Rectangle())
-        .gesture(boardGesture(cell), including: !buttonControls && frame != nil && frame?.paused == false && frame?.over == false ? .gesture : .none)
-        .onChange(of: touching) { _, active in
-            if !active { swipe.reset() }
-        }
-        .overlay {
-            if frame == nil {
-                VStack(spacing: 12) {
-                    if hasSavedGame {
-                        menuButton("이어하기", "resume", icon: "play.fill")
-                    }
-                    menuButton("새 게임", "start", icon: "plus")
+    }
+
+    private func drawFallingSand(_ context: GraphicsContext, cell: CGFloat, trails: [[[Int]]], progress: Double) {
+        guard progress < 1 else { return }
+        for trail in trails where trail.count > 1 {
+            for i in 0..<6 {
+                let grainProgress = min(1, max(0, (progress - Double(i) * 0.022) / 0.89))
+                let along = pow(grainProgress, 1.4) * Double(trail.count - 1)
+                let step = min(trail.count - 2, Int(along))
+                let fraction = CGFloat(along - Double(step))
+                let start = trail[step], end = trail[step + 1]
+                let x = CGFloat(trail[0][0])
+                let y = CGFloat(start[1]) + CGFloat(end[1] - start[1]) * fraction
+                let row = Int(y.rounded(.down)), col = Int(x)
+                if let frame, (0..<20).contains(row), (0..<10).contains(col) {
+                    let id = frame.cells[row * 10 + col]
+                    if id != 0 && id != ArcadeTile.sand { continue }
                 }
-                .padding(20)
-                .background(backdrop)
-                .overlay { Rectangle().strokeBorder(frameColor, lineWidth: 1) }
-            } else if frame?.over == true {
-                overlay("게임 종료", "다시 시작", "restart", icon: "arrow.counterclockwise")
-            } else if frame?.paused == true {
-                overlay("일시정지", "계속하기", "pause", icon: "play.fill")
+                let fleck = max(1, cell * (i % 2 == 0 ? 0.12 : 0.16))
+                let rect = CGRect(x: (x + 0.22 + CGFloat(i % 3) * 0.23) * cell,
+                                  y: (y + 0.25 + CGFloat(i / 3) * 0.27) * cell,
+                                  width: fleck, height: fleck)
+                context.fill(Path(roundedRect: rect, cornerRadius: fleck * 0.2),
+                             with: .color((i % 2 == 0 ? Color(rgb: 0xffd995) : Color(rgb: 0xdb973e))
+                                .opacity(progress > 0.83 ? (1 - progress) / 0.17 : 1)))
             }
         }
     }
@@ -285,94 +550,111 @@ private struct GameView: View {
                width: cell, height: cell)
     }
 
-    private func overlay(_ title: String, _ button: String, _ command: String, icon: String) -> some View {
-        VStack(spacing: 16) {
-            Text(title)
-                .font(.system(size: 19, weight: .heavy, design: .monospaced))
-                .foregroundStyle(ink)
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-            menuButton(button, command, icon: icon)
-        }
-        .padding(20)
-        .background(backdrop)
-        .overlay { Rectangle().strokeBorder(frameColor, lineWidth: 1) }
-        .padding(5)
-    }
-
     private func showMenu() {
         action("menu")
         frame = nil
-        hasSavedGame = PTCanResume() != 0
+        sandTrails = []
+        blastBursts = []
+        refreshContinues()
         clock.schedule(after: -1)
-        swipe.reset()
     }
 
-    private func menuButton(_ button: String, _ command: String, icon: String) -> some View {
-        Button { action(command) } label: {
-            Label(button, systemImage: icon)
-                .font(.headline)
-                .foregroundStyle(backdrop)
-                .padding(.horizontal, 18)
-                .frame(minHeight: 48)
-                .background(accent)
-        }
-        .buttonStyle(PixelButton())
-        .accessibilityIdentifier(command)
+    private func refreshContinues() {
+        hasSavedGame = PTCanResume(0) != 0
+        hasSavedMix = PTCanResume(1) != 0
     }
 
-    private var statusBar: some View {
-        HStack(spacing: 12) {
-            stat("점수", frame?.score ?? 0)
-                .frame(maxWidth: .infinity)
-            stat("최고", classicBest)
-                .frame(maxWidth: .infinity)
-            VStack(spacing: 3) {
-                Text("줄").font(.caption2)
-                Text(String(frame?.lines ?? 0))
-                    .font(.system(size: 14, weight: .bold, design: .monospaced))
-                    .foregroundStyle(accent).lineLimit(1).minimumScaleFactor(0.5)
-            }.frame(maxWidth: .infinity)
-            stat("레벨", frame?.level ?? 1)
-                .frame(maxWidth: .infinity)
-            Rectangle()
-                .fill(frameColor)
-                .frame(width: 1, height: 28)
-                .accessibilityHidden(true)
-            VStack(spacing: 2) {
-                Text("다음 블록").font(.caption2)
-                Canvas { context, size in
-                    guard let next = frame?.next else { return }
-                    let coordinates = stride(from: 1, to: next.count, by: 2).map { (next[$0], next[$0 + 1]) }
-                    guard let minX = coordinates.map(\.0).min(), let maxX = coordinates.map(\.0).max(),
-                          let minY = coordinates.map(\.1).min(), let maxY = coordinates.map(\.1).max() else { return }
-                    let cell: CGFloat = 10
-                    let x = (size.width - CGFloat(maxX - minX + 1) * cell) / 2
-                    let y = (size.height - CGFloat(maxY - minY + 1) * cell) / 2
-                    for (col, row) in coordinates {
-                        tile(context, CGRect(x: x + CGFloat(col - minX) * cell,
-                                             y: y + CGFloat(row - minY) * cell, width: cell, height: cell), next[0])
-                    }
-                }
-                .frame(width: 62, height: 22)
+    private func bestRecord(_ value: Int, id: String) -> some View {
+        Text("최고 기록 \(value)")
+            .font(.system(size: 12, weight: .semibold, design: .monospaced))
+            .foregroundStyle(ink.opacity(0.8))
+            .lineLimit(1)
+            .minimumScaleFactor(0.75)
+            .accessibilityIdentifier(id)
+    }
+
+    private var sidebar: some View {
+        let panel = PixelCorner(step: 2)
+        return VStack(spacing: 8) {
+            if let current = frame, !current.over {
+                hudScore(current.score)
+                levelBadge(current.level)
             }
+            nextPreview
+                .padding(.top, 3)
+
+            Spacer(minLength: 0)
         }
-        .padding(.horizontal, 8)
+        .padding(6)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .foregroundStyle(ink)
-        .background(well)
-        .overlay { Rectangle().strokeBorder(frameColor, lineWidth: 1) }
+        .background { panel.fill(ArcadeSkin.well.opacity(0.65)) }
+        .overlay { panel.strokeBorder(ArcadeSkin.seam.opacity(0.55), lineWidth: 1).allowsHitTesting(false) }
     }
 
-    private func stat(_ label: String, _ value: Int) -> some View {
-        VStack(spacing: 3) {
-            Text(label).font(.caption2)
-            Text(value, format: .number.grouping(.never))
-                .font(.system(size: 16, weight: .bold, design: .monospaced))
-                .foregroundStyle(accent)
-                .lineLimit(1)
-                .minimumScaleFactor(0.5)
+    private func hudScore(_ score: Int) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text("점수")
+                .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                .foregroundStyle(ink.opacity(0.8))
+            PixelNumber(value: score, color: ArcadeSkin.color(0xb8f5e8), height: 26)
+                .accessibilityHidden(true)
         }
+        .padding(.horizontal, 5)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("점수 \(score)")
+        .accessibilityIdentifier("hud-점수")
+    }
+
+    private func levelBadge(_ level: Int) -> some View {
+        let badge = PixelCorner(step: 2)
+        return HStack(spacing: 3) {
+            Text("레벨")
+            Spacer(minLength: 0)
+            PixelNumber(value: level, color: accent, height: 13, alignment: .trailing)
+                .frame(width: 20)
+                .accessibilityHidden(true)
+        }
+        .font(.system(size: 11, weight: .semibold, design: .monospaced))
+        .lineLimit(1).minimumScaleFactor(0.68)
+        .foregroundStyle(accent)
+        .padding(.horizontal, 6)
+        .frame(height: 25)
+        .background { badge.fill(accent.opacity(0.12)) }
+        .overlay { badge.strokeBorder(accent.opacity(0.5), lineWidth: 1).allowsHitTesting(false) }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("레벨 \(level)")
+        .accessibilityIdentifier("hud-level")
+    }
+
+    private var nextPreview: some View {
+        VStack(spacing: 3) {
+            Text(ArcadeTile.name(frame?.nextPower) ?? "다음")
+                .font(.system(size: 11, weight: .semibold, design: .monospaced))
+            Canvas { context, size in
+                guard let frame else { return }
+                let next = frame.next
+                let coordinates = stride(from: 1, to: next.count, by: 2).map { (next[$0], next[$0 + 1]) }
+                guard let minX = coordinates.map(\.0).min(), let maxX = coordinates.map(\.0).max(),
+                      let minY = coordinates.map(\.1).min(), let maxY = coordinates.map(\.1).max() else { return }
+                let cols = CGFloat(maxX - minX + 1), rows = CGFloat(maxY - minY + 1)
+                let c = min(12, min(size.width / cols, size.height / rows))
+                let x = (size.width - cols * c) / 2, y = (size.height - rows * c) / 2
+                for (i, coordinate) in coordinates.enumerated() {
+                    let (col, row) = coordinate
+                    tile(context, CGRect(x: x + CGFloat(col - minX) * c,
+                                         y: y + CGFloat(row - minY) * c, width: c, height: c), frame.nextTiles[i])
+                }
+            }
+            .frame(width: 49, height: 31)
+            .accessibilityHidden(true)
+        }
+        .frame(maxWidth: .infinity)
+        .frame(height: 56)
+        .background { PixelCorner(step: 2).fill(well) }
+        .overlay { PixelCorner(step: 2).strokeBorder(frameColor, lineWidth: 1) }
+        .accessibilityLabel(ArcadeTile.name(frame?.nextPower).map { "다음 블록: \($0)" } ?? "다음 블록")
     }
 
     private var footer: some View {
@@ -386,12 +668,8 @@ private struct GameView: View {
                         reward("\(frame.multi)줄 삭제", frame.linePoints, gold, bright: frame.bright)
                     }
                 }
-            } else if buttonControls {
-                Text("방향키 길게 누르기 · 연속 이동")
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(ink.opacity(0.72))
             } else {
-                Text("탭 회전  ·  좌우로 이동\n아래로 끌어 내리기  ·  빠르게 쓸어 즉시 낙하")
+                Text("탭 회전  ·  좌우로 밀어 이동\n아래로 천천히 한 칸 · 빠르게 즉시 낙하")
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(ink.opacity(0.72))
                     .multilineTextAlignment(.center)
@@ -412,28 +690,35 @@ private struct GameView: View {
         .overlay { Rectangle().strokeBorder(tint, lineWidth: 1) }
     }
 
-    private func boardGesture(_ cell: CGFloat) -> some Gesture {
-        DragGesture(minimumDistance: 0)
-            .updating($touching) { _, state, _ in state = true }
-            .onChanged { value in
-                let commands = swipe.gesture.update(translation: value.translation, predicted: value.predictedEndTranslation,
-                                            time: value.time, cell: cell, sensitivity: CGFloat(horizontalSensitivity))
-                for command in commands { action(command) }
-            }
-            .onEnded { value in
-                let commands = swipe.gesture.finish(translation: value.translation, predicted: value.predictedEndTranslation,
-                                            time: value.time, cell: cell, sensitivity: CGFloat(horizontalSensitivity))
-                for command in commands { action(command) }
-            }
+    private var acceptsTouch: Bool {
+        activePopup == nil && scenePhase == .active && frame?.paused == false && frame?.over == false
+    }
+
+    private var touchPad: some View {
+        let shape = PixelCorner(step: 2.5)
+        return VStack(spacing: 5) {
+            Text("터치 영역")
+                .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                .foregroundStyle(accent.opacity(0.8))
+            footer
+        }
+        .padding(.horizontal, 8)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background { shape.fill(ArcadeSkin.well.opacity(0.44)) }
+        .overlay { shape.strokeBorder(ArcadeSkin.seam.opacity(0.55), lineWidth: 1) }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("터치 영역")
+        .accessibilityIdentifier("arcade-touch-pad")
     }
 
     private func iconButton(_ icon: String, _ label: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: icon)
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(accent)
-                .frame(width: 38, height: 44)
-                .background(well)
+                .font(.system(size: 16, weight: .heavy))
+                .foregroundStyle(ink)
+                .frame(width: 44, height: 44)
+                .background { PixelCorner(step: 2).fill(ArcadeSkin.key) }
+                .overlay { PixelCorner(step: 2).strokeBorder(frameColor, lineWidth: 1) }
         }
         .buttonStyle(PixelButton())
         .accessibilityLabel(label)
@@ -442,20 +727,28 @@ private struct GameView: View {
     private func tile(_ context: GraphicsContext, _ rect: CGRect, _ id: Int) {
         let fill, edge: Color
         switch id {
-        case 8: (fill, edge) = (ink, accent)
-        case 9: (fill, edge) = (frameColor, ink)
-        case -7 ... -1: (fill, edge) = (ghostFills[-id - 1], ghostEdges[-id - 1])
-        case 1 ... 7: (fill, edge) = (fills[id - 1], edges[id - 1])
+        case ArcadeTile.clearFlash: (fill, edge) = (ink, accent)
+        case ArcadeTile.clearDim: (fill, edge) = (frameColor, ink)
+        case 1 ... ArcadeTile.sand: (fill, edge) = (fills[id - 1], edges[id - 1])
+        case 17...:
+            let index = (id - 17) % 7
+            (fill, edge) = (fills[index], edges[index])
         default: return
         }
-        context.fill(Path(rect), with: .color(fill))
-        let highlight = CGRect(x: rect.minX, y: rect.minY, width: max(2, floor(rect.width / 4)), height: rect.height)
-        context.fill(Path(highlight), with: .color(edge))
+        let mark: [UInt8]?
+        switch id {
+        case ArcadeTile.bomb:
+            mark = [0b0000101,0b0001010,0b0011000,0b0111100,0b1111110,0b1111110,0b0111100]
+        case ArcadeTile.sand:
+            mark = [0b0100010,0b0001000,0b1000001,0b0010100,0b0000010,0b0101000,0b0000001]
+        default: mark = nil
+        }
+        PixelBlockSprite.draw(context, in: rect, fill: fill, shine: edge, mark: mark, scale: displayScale)
     }
 
-    private func action(_ command: String, buttonInput: Bool = false) {
+    private func action(_ command: String) {
         guard let result = command.withCString({ PTGame($0) }) else {
-            if command == "resume" { hasSavedGame = PTCanResume() != 0 }
+            if command == "resume" || command == "resumeMix" { refreshContinues() }
             clock.schedule(after: PTNextTick())
             return
         }
@@ -463,16 +756,36 @@ private struct GameView: View {
         let data = Data(bytes: result, count: strlen(result))
         guard let updated = try? decoder.decode(Frame.self, from: data) else { return }
         frame = updated
-        clock.schedule(after: PTNextTick())
-        if updated.score > classicBest { classicBest = updated.score }
-        let effects = updated.sounds ?? []
-        if !buttonInput && updated.feedback == "move" {
-            movementFeedback.pulse()
-        } else if !buttonInput && updated.feedback == "drop" {
-            rotationFeedback.impactOccurred(intensity: 0.65)
-
+        if command == "restart" || command == "start" || command == "startMix" {
+            sandTrails = []
+            blastBursts = []
         }
-        if !buttonInput && effects.contains("rotate") {
+        if let triggered = updated.impact {
+            let time = Date()
+            let bursts = triggered.bombs ?? []
+            if !bursts.isEmpty {
+                blastBursts = bursts
+                blastStarted = time
+                blastFeedback.impactOccurred()
+            }
+            if let trails = triggered.trails, !trails.isEmpty {
+                sandTrails = trails
+                sandStarted = time.addingTimeInterval(bursts.isEmpty ? 0 : (bursts.map(\.delay).max() ?? 0) + 0.055)
+            }
+        }
+        clock.schedule(after: PTNextTick())
+        if updated.mixed {
+            if updated.score > mixBest { mixBest = updated.score }
+        } else if updated.score > classicBest {
+            classicBest = updated.score
+        }
+        let effects = updated.sounds ?? []
+        if updated.feedback == "move" {
+            movementFeedback.pulse()
+        } else if updated.feedback == "drop" {
+            rotationFeedback.impactOccurred(intensity: 0.65)
+        }
+        if effects.contains("rotate") {
             rotationFeedback.impactOccurred()
         }
         if effects.contains("clear") || effects.contains("multi") {
@@ -480,8 +793,7 @@ private struct GameView: View {
         } else if effects.contains("lock") || effects.contains("over") {
             landingFeedback.impactOccurred()
         }
-        guard soundEnabled else { return }
-        audio.play(effects)
+        if soundEnabled { audio.play(effects) }
     }
 }
 

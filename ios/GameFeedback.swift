@@ -71,11 +71,6 @@ final class GameAudio: ObservableObject {
     }
 }
 
-final class SwipeInput {
-    var gesture = BoardSwipe()
-    func reset() { gesture = BoardSwipe() }
-}
-
 final class MovementFeedback {
     private let selection = UISelectionFeedbackGenerator()
     private var lastPulse: CFTimeInterval = 0

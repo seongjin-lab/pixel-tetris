@@ -132,7 +132,7 @@ final class GameView: NSView {
         case 126: send("up")
         default:
             guard let key = event.charactersIgnoringModifiers?.lowercased(),
-                  key.count == 1, "12adwsprmq ".contains(key) else { return }
+                  key.count == 1, "1234adwsprmq ".contains(key) else { return }
             send(key)
         }
     }

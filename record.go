@@ -12,12 +12,16 @@ type scoreRecord struct {
 	value int
 }
 
-func loadScoreRecord() scoreRecord {
+func loadScoreRecord(mode gameMode) scoreRecord {
 	dir, err := os.UserConfigDir()
 	if err != nil {
 		return scoreRecord{}
 	}
-	path := filepath.Join(dir, "pixel-tetris", "classic-high-score")
+	name := "classic-high-score"
+	if mode == mixMode {
+		name = "mix-high-score"
+	}
+	path := filepath.Join(dir, "pixel-tetris", name)
 	return scoreRecord{path: path, value: readScore(path)}
 }
 

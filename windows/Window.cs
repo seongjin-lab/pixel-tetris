@@ -142,6 +142,8 @@ internal sealed class GameWindow : Form
             case Keys.Space: input = " "; break;
             case Keys.D1: case Keys.NumPad1: input = "1"; break;
             case Keys.D2: case Keys.NumPad2: input = "2"; break;
+            case Keys.D3: case Keys.NumPad3: input = "3"; break;
+            case Keys.D4: case Keys.NumPad4: input = "4"; break;
             case Keys.A: case Keys.D: case Keys.W: case Keys.S:
             case Keys.P: case Keys.R: case Keys.M: case Keys.Q:
                 input = ((char)key).ToString().ToLowerInvariant();

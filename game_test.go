@@ -17,7 +17,7 @@ func TestHardDropClearsFourLines(t *testing.T) {
 		}
 	}
 	g.board[15][0] = 3
-	g.current = piece{1, point{5, 0}, [4]point{{0, 0}, {0, 1}, {0, 2}, {0, 3}}}
+	g.current = piece{1, point{5, 0}, [6]point{{0, 0}, {0, 1}, {0, 2}, {0, 3}}}
 	next := g.next
 	g.finishDrop(time.Unix(1, 0))
 	g.advanceLock(time.Unix(1, 0).Add(lockDelay))
@@ -31,7 +31,7 @@ func TestHardDropClearsFourLines(t *testing.T) {
 	}
 	t.Cleanup(screen.Fini)
 	screen.SetSize(viewWidth, viewHeight)
-	draw(screen, g, nil, 0, false)
+	draw(screen, g, nil, [modeCount]int{}, [modeCount]bool{})
 	_, _, flash, _ := screen.GetContent(1, 22)
 	if _, background, _ := flash.Decompose(); background != textColor {
 		t.Fatal("채운 줄의 첫 화면에 반짝임이 표시되지 않았습니다")
@@ -42,7 +42,7 @@ func TestHardDropClearsFourLines(t *testing.T) {
 		if g.clearFrame != frame || g.clearCount != 4 || g.next != next {
 			t.Fatalf("애니메이션 %d번째 화면에서 다음 블록이 너무 일찍 나왔습니다", frame)
 		}
-		draw(screen, g, nil, 0, false)
+		draw(screen, g, nil, [modeCount]int{}, [modeCount]bool{})
 		left, _, _, _ := screen.GetContent(2*frame-1, 22)
 		right, _, _, _ := screen.GetContent(2*(boardWidth-frame)+1, 22)
 		if left != '·' || right != '·' {
@@ -63,7 +63,7 @@ func TestHardDropClearsFourLines(t *testing.T) {
 
 func TestRotationAtWall(t *testing.T) {
 	g := newGame()
-	g.current = piece{1, point{7, 2}, [4]point{{2, 0}, {2, 1}, {2, 2}, {2, 3}}}
+	g.current = piece{1, point{7, 2}, [6]point{{2, 0}, {2, 1}, {2, 2}, {2, 3}}}
 	g.rotate()
 	if g.current.origin.x != 6 || !g.fits(g.current) {
 		t.Fatalf("오른쪽 벽에서 회전할 공간을 찾지 못했습니다 (%+v)", g.current)
@@ -86,7 +86,7 @@ func TestComboBonusAndMultiLineReward(t *testing.T) {
 				}
 			}
 		}
-		g.current = piece{1, point{5, boardHeight - 4}, [4]point{{0, 0}, {0, 1}, {0, 2}, {0, 3}}}
+		g.current = piece{1, point{5, boardHeight - 4}, [6]point{{0, 0}, {0, 1}, {0, 2}, {0, 3}}}
 		g.finishDrop(time.Unix(1, 0))
 		g.advanceLock(time.Unix(1, 0).Add(lockDelay))
 		for g.clearCount > 0 {
@@ -110,7 +110,7 @@ func TestComboBonusAndMultiLineReward(t *testing.T) {
 	}
 	t.Cleanup(screen.Fini)
 	screen.SetSize(viewWidth, viewHeight)
-	draw(screen, g, nil, 0, false)
+	draw(screen, g, nil, [modeCount]int{}, [modeCount]bool{})
 	_, _, blank, _ := screen.GetContent(23, 8)
 	_, blankBG, _ := blank.Decompose()
 	for _, phase := range []struct {
@@ -118,7 +118,7 @@ func TestComboBonusAndMultiLineReward(t *testing.T) {
 		combo, multi tcell.Color
 	}{{0, accentColor, rewardGold}, {1, wellColor, wellColor}, {2, accentColor, rewardGold}, {rewardFrames, blankBG, blankBG}} {
 		g.reward.frame = phase.frame
-		draw(screen, g, nil, 0, false)
+		draw(screen, g, nil, [modeCount]int{}, [modeCount]bool{})
 		_, _, combo, _ := screen.GetContent(24, 8)
 		_, _, multi, _ := screen.GetContent(24, 15)
 		_, comboBG, _ := combo.Decompose()
@@ -129,24 +129,24 @@ func TestComboBonusAndMultiLineReward(t *testing.T) {
 	}
 
 	dropForLines(1)
-	if g.score != 850 || g.reward.comboPoints != 200 || g.streak != 3 {
+	if g.score != 650 || g.reward.linePoints != 100 || g.reward.comboPoints != 100 || g.streak != 3 {
 		t.Fatalf("레벨 2의 세 번째 콤보 점수가 다릅니다 (점수 %d, 연출 %+v)", g.score, g.reward)
 	}
 
 	dropForLines(0)
 	dropForLines(1)
-	if g.score != 1350 || g.streak != 4 || g.reward.comboPoints != 300 {
+	if g.score != 900 || g.streak != 4 || g.reward.comboPoints != 150 {
 		t.Fatalf("한 블록을 건너뛴 뒤 콤보가 이어지지 않았습니다 (점수 %d, 연속 %d)", g.score, g.streak)
 	}
 	dropForLines(0)
 	dropForLines(0)
 	dropForLines(1)
-	if g.score != 1550 || g.streak != 1 || g.reward.visible() {
+	if g.score != 1000 || g.streak != 1 || g.reward.visible() {
 		t.Fatalf("두 블록을 건너뛴 뒤 콤보가 초기화되지 않았습니다 (점수 %d, 연속 %d)", g.score, g.streak)
 	}
 }
 
-func TestGhostUsesSameBlockShape(t *testing.T) {
+func TestDrawShowsActiveBlockWithoutLandingPreview(t *testing.T) {
 	g := newGame()
 	g.current = piece{4, point{3, 8}, shapes[3]}
 	landing := g.landing()
@@ -156,18 +156,19 @@ func TestGhostUsesSameBlockShape(t *testing.T) {
 	}
 	t.Cleanup(screen.Fini)
 	screen.SetSize(viewWidth, viewHeight)
-	draw(screen, g, nil, 0, false)
+	draw(screen, g, nil, [modeCount]int{}, [modeCount]bool{})
 
-	for _, cell := range g.current.cells {
+	for _, cell := range g.current.points() {
 		for column := range 2 {
 			x := 1 + 2*(g.current.origin.x+cell.x) + column
 			currentRow := 3 + g.current.origin.y + cell.y
 			landingRow := 3 + landing.origin.y + cell.y
 			active, _, activeStyle, _ := screen.GetContent(x, currentRow)
-			ghost, _, ghostStyle, _ := screen.GetContent(x, landingRow)
-			_, ghostBackground, _ := ghostStyle.Decompose()
-			if active != ghost || activeStyle == ghostStyle || ghostBackground != tcell.NewHexColor(ghostFill[3]) {
-				t.Fatalf("네모 블록의 착지 미리보기에 다른 모양이나 색상이 표시되었습니다 (열 %d, 행 %d)", x, landingRow)
+			atLanding, _, landingStyle, _ := screen.GetContent(x, landingRow)
+			_, activeBackground, _ := activeStyle.Decompose()
+			_, landingBackground, _ := landingStyle.Decompose()
+			if (column == 0 && active == atLanding) || activeBackground != tcell.NewHexColor(blockColors[3]) || landingBackground != wellColor {
+				t.Fatalf("expected an active block and an empty landing cell at column %d, row %d", x, landingRow)
 			}
 		}
 	}
@@ -241,6 +242,57 @@ func TestGravityUsesSameLockDelayAtEveryLevel(t *testing.T) {
 		if g.interval(deadline) != spawnDelay || g.advanceSpawn(deadline.Add(spawnDelay-time.Millisecond)) ||
 			!g.advanceSpawn(deadline.Add(spawnDelay)) || g.current.id != next {
 			t.Fatalf("%d 레벨에서 다음 블록의 등장 간격이 다릅니다", g.level())
+		}
+	}
+}
+
+func TestLevelAndGravityCapAtTen(t *testing.T) {
+	now := time.Unix(1, 0)
+	for _, mode := range []gameMode{classicMode, mixMode} {
+		g := newGameInMode(mode)
+		for _, tc := range []struct {
+			lines, level int
+			delay        time.Duration
+		}{
+			{0, 1, 900 * time.Millisecond},
+			{10, 2, 850 * time.Millisecond},
+			{40, 5, 700 * time.Millisecond},
+			{89, 9, 500 * time.Millisecond},
+			{90, 10, 450 * time.Millisecond},
+			{100, 10, 450 * time.Millisecond},
+			{140, 10, 450 * time.Millisecond},
+			{200, 10, 450 * time.Millisecond},
+		} {
+			g.lines = tc.lines
+			if got := g.interval(now); g.level() != tc.level || got != tc.delay {
+				t.Fatalf("mode %d, %d lines: level %d and delay %v; want %d and %v", mode, tc.lines, g.level(), got, tc.level, tc.delay)
+			}
+		}
+	}
+}
+
+func TestLevelTenRunResumesAndKeepsScoring(t *testing.T) {
+	now := time.Unix(1, 0)
+	for _, mode := range []gameMode{classicMode, mixMode} {
+		g := newGameInMode(mode)
+		g.lines, g.score = 140, 2000
+		g.current = piece{4, point{3, 18}, shapes[3]}
+		g.currentPower = piecePower{}
+		for x := range g.board[19] {
+			if x != 4 && x != 5 {
+				g.board[19][x] = 1
+			}
+		}
+		g = g.snapshot(now, now).restore(now)
+		if g == nil || g.level() != 10 || g.lines != 140 || g.score != 2000 {
+			t.Fatalf("mode %d: old high-level run failed to resume intact", mode)
+		}
+		g.lock(now)
+		for g.clearCount > 0 {
+			g.advanceClear(now)
+		}
+		if g.level() != 10 || g.lines != 141 || g.score != 2100 || !g.advanceSpawn(now.Add(spawnDelay)) {
+			t.Fatalf("mode %d: level ten must continue playing and scoring", mode)
 		}
 	}
 }
