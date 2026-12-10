@@ -4,6 +4,8 @@ import "C"
 
 import (
 	"encoding/json"
+	"strconv"
+	"strings"
 	"time"
 )
 
@@ -37,38 +39,89 @@ type mobileFrame struct {
 	Feedback string `json:"feedback"`
 	Mixed    bool   `json:"mixed"`
 
-	Cells       [boardHeight * boardWidth]int `json:"cells"`
-	NextPower   int                           `json:"nextPower,omitempty"`
-	NextTiles   []int                         `json:"nextTiles"`
-	Next        []int                         `json:"next"`
-	Score       int                           `json:"score"`
-	Lines       int                           `json:"lines"`
-	Level       int                           `json:"level"`
-	Paused      bool                          `json:"paused"`
-	Over        bool                          `json:"over"`
-	Combo       int                           `json:"combo"`
-	ComboPoints int                           `json:"comboPoints"`
-	Multi       int                           `json:"multi"`
-	LinePoints  int                           `json:"linePoints"`
-	Bright      bool                          `json:"bright"`
-	Sounds      []string                      `json:"sounds"`
-	Impact      *arcadeImpact                 `json:"impact,omitempty"`
-	Drop        *mobileDrop                   `json:"drop,omitempty"`
+	Cells          [boardHeight * boardWidth]int `json:"cells"`
+	NextPower      int                           `json:"nextPower,omitempty"`
+	NextTiles      []int                         `json:"nextTiles"`
+	Next           []int                         `json:"next"`
+	Score          int                           `json:"score"`
+	Lines          int                           `json:"lines"`
+	Level          int                           `json:"level"`
+	Paused         bool                          `json:"paused"`
+	Over           bool                          `json:"over"`
+	Danger         bool                          `json:"danger"`
+	Combo          int                           `json:"combo"`
+	ComboPoints    int                           `json:"comboPoints"`
+	Multi          int                           `json:"multi"`
+	LinePoints     int                           `json:"linePoints"`
+	Bright         bool                          `json:"bright"`
+	Sounds         []string                      `json:"sounds"`
+	Impact         *arcadeImpact                 `json:"impact,omitempty"`
+	CoinCells      []int                         `json:"coinCells,omitempty"`
+	CoinsEarned    int                           `json:"coinsEarned,omitempty"`
+	CoinRunID      string                        `json:"coinRunID,omitempty"`
+	ItemSwapReady  bool                          `json:"itemSwapReady,omitempty"`
+	ItemBombReady  bool                          `json:"itemBombReady,omitempty"`
+	ItemUsed       string                        `json:"itemUsed,omitempty"`
+	ItemBombCenter *[2]int                       `json:"itemBombCenter,omitempty"`
+	Versus         *versusRun                    `json:"versus,omitempty"`
+	Challenge      *challengeFrame               `json:"challenge,omitempty"`
+	Drop           *mobileDrop                   `json:"drop,omitempty"`
 }
 
 type mobileDrop struct {
-	ID     int      `json:"id"`
-	Cells  [][2]int `json:"cells"`
-	Tiles  []int    `json:"tiles"`
-	Offset float64  `json:"offset"`
+	ID        int      `json:"id"`
+	Cells     [][2]int `json:"cells"`
+	Tiles     []int    `json:"tiles"`
+	Offset    float64  `json:"offset"`
+	CoinIndex *int     `json:"coinIndex,omitempty"`
+}
+
+func saveMobileRun(g *game, now time.Time) {
+	if g != nil && g.challenge == nil && g.versus == nil {
+		_ = mobileStores[g.mode].save(g, now, mobileFall)
+	}
 }
 
 //export PTGame
 func PTGame(input *C.char) *C.char {
 	action := C.GoString(input)
 	now := time.Now()
+	if stage, ok := strings.CutPrefix(action, "challenge:"); ok {
+		id, err := strconv.Atoi(stage)
+		if err != nil {
+			return nil
+		}
+		next := newChallenge(id)
+		if next == nil {
+			return nil
+		}
+		mobileGame = next
+		mobileFall = now.Add(next.interval(now))
+		mobileReward = time.Time{}
+		action = "startedChallenge"
+	} else if seed, ok := strings.CutPrefix(action, "versus:"); ok {
+		id, err := strconv.ParseUint(seed, 10, 64)
+		if err != nil {
+			return nil
+		}
+		mobileGame = newVersusGame(id)
+		mobileFall = now.Add(mobileGame.interval(now))
+		mobileReward = time.Time{}
+		action = "startedVersus"
+	} else if rows, ok := strings.CutPrefix(action, "versusAttack:"); ok {
+		count, err := strconv.Atoi(rows)
+		if err != nil || mobileGame == nil || !mobileGame.queueVersusAttack(count) {
+			return nil
+		}
+		action = "receivedVersusAttack"
+	} else if action == "startedChallenge" || action == "startedVersus" || action == "receivedVersusAttack" {
+		return nil
+	}
 	switch action {
 	case "start", "startMix", "restart":
+		if action == "restart" && mobileGame != nil && mobileGame.versus != nil {
+			return nil
+		}
 		mode := classicMode
 		if action == "startMix" {
 			mode = mixMode
@@ -76,7 +129,11 @@ func PTGame(input *C.char) *C.char {
 		if action == "restart" && mobileGame != nil {
 			mode = mobileGame.mode
 		}
-		mobileGame = newGameInMode(mode)
+		if action == "restart" && mobileGame != nil && mobileGame.challenge != nil {
+			mobileGame = newChallenge(mobileGame.challenge.stage)
+		} else {
+			mobileGame = newGameInMode(mode)
+		}
 		mobileFall = now.Add(mobileGame.interval(now))
 		mobileReward = time.Time{}
 	case "resume", "resumeMix":
@@ -92,9 +149,7 @@ func PTGame(input *C.char) *C.char {
 		mobileFall = now.Add(delay)
 		mobileReward = time.Time{}
 	case "menu":
-		if mobileGame != nil {
-			_ = mobileStores[mobileGame.mode].save(mobileGame, now, mobileFall)
-		}
+		saveMobileRun(mobileGame, now)
 		mobileGame = nil
 		return nil
 	}
@@ -102,17 +157,38 @@ func PTGame(input *C.char) *C.char {
 	if g == nil {
 		return nil
 	}
+	if g.versus == nil {
+		g.enableEconomy()
+	}
+	var itemUsed string
+	var itemCenter *[2]int
 	var sounds []string
 	feedback := ""
 	locked := false
 	clearCompleted := false
 	switch action {
+	case "itemSwap":
+		if !g.useItemSwap(now) {
+			return nil
+		}
+		itemUsed = "swap"
+	case "itemBomb":
+		center, ok := g.useItemBomb(now)
+		if !ok {
+			return nil
+		}
+		itemUsed, itemCenter = "bomb", &center
+		oldLock := g.lockAt
+		g.updateGrounding(now)
+		if oldLock != g.lockAt {
+			mobileFall = now.Add(g.touchInterval(now))
+		}
 	case "pause", "background":
-		if g.over {
+		if g.over || g.versus != nil {
 			return nil
 		}
 		if action == "background" && g.paused {
-			_ = mobileStores[g.mode].save(g, now, mobileFall)
+			saveMobileRun(g, now)
 			return nil
 		}
 		remaining := max(0, mobileFall.Sub(g.pausedAt))
@@ -162,7 +238,7 @@ func PTGame(input *C.char) *C.char {
 		if !redraw {
 			return nil
 		}
-	case "start", "startMix", "resume", "resumeMix", "restart":
+	case "start", "startMix", "resume", "resumeMix", "restart", "startedChallenge", "startedVersus", "receivedVersusAttack":
 	default:
 		if g.paused || g.over || g.clearCount != 0 || g.dropping() || !g.spawnAt.IsZero() {
 			return nil
@@ -216,10 +292,11 @@ func PTGame(input *C.char) *C.char {
 			sounds = append(sounds, "lock")
 		}
 	}
-	_ = mobileStores[g.mode].save(g, now, mobileFall)
+	saveMobileRun(g, now)
 	frame := g.mobileFrame(sounds, now)
 	frame.Feedback = feedback
-	if locked || clearCompleted {
+	frame.ItemUsed, frame.ItemBombCenter = itemUsed, itemCenter
+	if locked || clearCompleted || itemCenter != nil {
 		frame.Impact = g.impact
 	}
 	data, err := json.Marshal(frame)
@@ -232,19 +309,33 @@ func PTGame(input *C.char) *C.char {
 func (g *game) mobileFrame(sounds []string, now time.Time) mobileFrame {
 	frame := mobileFrame{
 		Mixed: g.mode == mixMode, Score: g.score, Lines: g.lines, Level: g.level(), Paused: g.paused, Over: g.over,
-		Next: []int{g.next}, NextPower: g.nextPower.resolved(g.next).Kind, Sounds: sounds,
+		Versus: g.versus, Challenge: g.challenge.frame(g.lines), Next: []int{g.next}, NextPower: g.nextPower.resolved(g.next).Kind, Sounds: sounds,
+	}
+	if g.economy != nil {
+		frame.CoinsEarned, frame.CoinRunID = g.economy.Earned, g.economy.ID
+		frame.ItemSwapReady = g.canUseItem(now) && g.next != 0
 	}
 	if reward := g.reward; reward.visible() {
 		frame.Combo, frame.ComboPoints = reward.streak, reward.comboPoints
 		frame.Multi, frame.LinePoints = reward.lines, reward.linePoints
 		frame.Bright = reward.frame == 0 || reward.frame == 2
 	}
-	for i, cell := range shapes[g.next-1][:pieceSize(g.next)] {
-		frame.Next = append(frame.Next, cell.x, cell.y)
-		frame.NextTiles = append(frame.NextTiles, g.nextPower.tileID(g.next, i))
+	if g.next == 0 {
+		frame.NextTiles = []int{}
+	} else {
+		for i, cell := range shapes[g.next-1][:pieceSize(g.next)] {
+			frame.Next = append(frame.Next, cell.x, cell.y)
+			frame.NextTiles = append(frame.NextTiles, g.nextPower.tileID(g.next, i))
+		}
 	}
 	for y, row := range g.board {
 		for x, id := range row {
+			if id != 0 && frame.ItemSwapReady {
+				frame.ItemBombReady = true
+			}
+			if y < 7 && id != 0 && !g.clearing[y] {
+				frame.Danger = true
+			}
 			if g.clearing[y] && id != bombID {
 				switch {
 				case g.clearFrame == 0:
@@ -255,7 +346,11 @@ func (g *game) mobileFrame(sounds []string, now time.Time) mobileFrame {
 					id = clearDimID
 				}
 			}
-			frame.Cells[y*boardWidth+x] = id
+			idx := y*boardWidth + x
+			frame.Cells[idx] = id
+			if g.economy != nil && id != 0 && g.economy.Coins[y][x] {
+				frame.CoinCells = append(frame.CoinCells, idx)
+			}
 		}
 	}
 	if !g.over && g.clearCount == 0 && g.spawnAt.IsZero() {
@@ -268,11 +363,18 @@ func (g *game) mobileFrame(sounds []string, now time.Time) mobileFrame {
 		for i, cell := range p.points() {
 			id := g.currentPower.tileID(p.id, i)
 			x, y := p.origin.x+cell.x, p.origin.y+cell.y
+			tagged := g.economy != nil && g.economy.Active == i+1
 			if drop != nil {
+				if tagged {
+					drop.CoinIndex = &i
+				}
 				drop.Cells = append(drop.Cells, [2]int{x, y})
 				drop.Tiles = append(drop.Tiles, id)
 			} else if y >= 0 {
 				frame.Cells[y*boardWidth+x] = id
+				if tagged {
+					frame.CoinCells = append(frame.CoinCells, y*boardWidth+x)
+				}
 			}
 		}
 	}

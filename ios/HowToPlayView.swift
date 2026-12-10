@@ -23,6 +23,13 @@ struct HowToPlayView: View {
                 entry("클래식", detail: "기본 블록 7가지로 줄을 쌓고 지워요.", icon: "square.grid.2x2.fill", tint: ArcadeSkin.lilac)
                 separator
                 entry("아케이드", detail: "한 칸부터 다섯 칸까지의 모양과 2×3 블록이 같은 확률로 나와요. 가끔 폭탄이나 모래 효과도 붙어요.", icon: "sparkles", tint: ArcadeSkin.amber)
+                separator
+                entry("챌린지", detail: "이미 블록이 놓인 판에서 시작해요. 주어진 블록으로 목표 줄 수를 지우면 다음 스테이지가 열려요. 테마마다 시작 속도가 다르고, 단계가 올라갈수록 블록이 빨리 내려와요.", icon: "flag.checkered", tint: ArcadeSkin.color(0x9ddaef))
+            }
+            section("코인과 상점", icon: "centsign.circle.fill", tint: ArcadeSkin.amber, id: "help-shop") {
+                entry("코인 획득", detail: "클래식·아케이드는 코인이 박힌 줄을 지우면 코인을 얻어요. 한 판에 나오는 개수는 정해져 있어요. 챌린지는 스테이지 첫 클리어 때 보상을 받아요.", icon: "centsign.circle.fill", tint: ArcadeSkin.amber)
+                separator
+                entry("아이템", detail: "상점에서 산 아이템은 클래식·아케이드의 게임 화면 위쪽에서 사용해요. 교체는 다음 블록만 바꾸고, 폭탄은 쌓인 블록을 터뜨려요.", icon: "burst.fill", tint: ArcadeSkin.amber)
             }
             section("아케이드 특수 효과", icon: "sparkles", tint: ArcadeSkin.amber, id: "help-powers") {
                 entry("폭탄", detail: "폭탄이 놓인 줄을 지우면 주변 5×5칸이 터져요. 범위 안의 다른 폭탄도 이어서 터져요.",
@@ -42,7 +49,7 @@ struct HowToPlayView: View {
                 .font(.subheadline.weight(.heavy))
                 .foregroundStyle(ArcadeSkin.lilac)
                 .accessibilityAddTraits(.isHeader)
-            Text("빈칸 없이 채운 줄은 사라져요. 더 이상 새 블록이 들어갈 자리가 없으면 끝이에요. 10줄마다 빨라지고, 레벨은 10에서 멈춰도 점수는 계속 쌓여요.")
+            Text("빈칸 없이 채운 줄은 사라져요. 더 이상 새 블록이 들어갈 자리가 없으면 끝이에요. 클래식과 아케이드는 10줄마다 빨라져요. 레벨이 10에 도달해도 점수는 계속 쌓여요.")
                 .font(.footnote)
                 .foregroundStyle(ArcadeSkin.ink)
                 .fixedSize(horizontal: false, vertical: true)

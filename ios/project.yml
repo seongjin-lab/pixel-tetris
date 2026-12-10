@@ -15,12 +15,22 @@ targets:
       - GameApp.swift
       - MainMenuView.swift
       - HowToPlayView.swift
+      - ChallengeView.swift
+      - ChallengeMascot.swift
+      - ChallengeBlockSkin.swift
+      - VersusView.swift
+      - PixelVersusSession.swift
+      - PixelWallet.swift
+      - StoreView.swift
+      - ShopEffects.swift
       - BoardSwipe.swift
       - BoardTouchSurface.swift
       - GameFeedback.swift
       - ArcadeSkin.swift
       - PixelBlast.swift
       - Assets.xcassets
+      - path: Music
+        buildPhase: resources
       - path: ../sounds
         buildPhase: resources
     settings:
@@ -33,7 +43,8 @@ targets:
         INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         TARGETED_DEVICE_FAMILY: "1"
-        CURRENT_PROJECT_VERSION: "73"
+        CODE_SIGN_ENTITLEMENTS: PixelTetris.entitlements
+        CURRENT_PROJECT_VERSION: "82"
         MARKETING_VERSION: "0.4.2"
         SWIFT_OBJC_BRIDGING_HEADER: "$(SRCROOT)/Bridge.h"
         OTHER_LDFLAGS:

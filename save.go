@@ -28,6 +28,7 @@ type savedGame struct {
 	ClearFrame                        int
 	Lock, Spawn, Drop                 *time.Duration
 	Fall                              time.Duration
+	Economy                           *runEconomy `json:",omitempty"`
 }
 
 func (g *game) snapshot(now, fallAt time.Time) savedGame {
@@ -42,7 +43,7 @@ func (g *game) snapshot(now, fallAt time.Time) savedGame {
 		return &d
 	}
 	s := savedGame{
-		Version: saveVersion, Mode: g.mode, Board: g.board, ID: g.current.id,
+		Version: saveVersion, Economy: g.economySnapshot(), Mode: g.mode, Board: g.board, ID: g.current.id,
 		Origin: [2]int{g.current.origin.x, g.current.origin.y}, Next: g.next, Bag: g.bag, CurrentPower: g.currentPower, NextPower: g.nextPower,
 		Score: g.score, Lines: g.lines, Streak: g.streak, ComboMisses: g.comboMisses,
 		Clearing: g.clearing, ClearFrame: g.clearFrame, Lock: offset(g.lockAt, lockDelay),
@@ -132,6 +133,7 @@ func (s savedGame) restore(now time.Time) *game {
 			g.clearCount++
 		}
 	}
+	g.economy = s.Economy.restore(g.board, p, g.currentPower)
 	phases := 0
 	if g.clearCount > 0 {
 		phases++

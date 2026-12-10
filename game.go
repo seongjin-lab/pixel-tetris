@@ -55,7 +55,7 @@ const (
 	cupID                         = 10
 	bombID                        = 11 // tile marker, and a legacy single-cell drop
 	sandID                        = 12 // settled sand, and a legacy single-cell drop
-	armorID                       = 13 // saved games only; normalized on read
+	armorID                       = 13 // Versus permanent wall; normalize legacy Arcade saves
 	crackedID                     = 14 // saved games only; normalized on read
 	clearFlashID                  = 15
 	clearDimID                    = 16
@@ -277,6 +277,9 @@ func buildShapeCatalogue() shapeCatalogue {
 
 type game struct {
 	mode         gameMode
+	challenge    *challengeRun
+	versus       *versusRun
+	economy      *runEconomy
 	board        [boardHeight][boardWidth]int
 	current      piece
 	currentPower piecePower
@@ -315,7 +318,11 @@ func (g *game) drawPiece() int {
 		return catalogue.arcadeIDs[rand.IntN(len(catalogue.arcadeIDs))]
 	}
 	if len(g.bag) == 0 {
-		g.bag = rand.Perm(classicShapes)
+		if g.versus != nil {
+			g.bag = g.versus.rng.Perm(classicShapes)
+		} else {
+			g.bag = rand.Perm(classicShapes)
+		}
 	}
 	id := g.bag[0] + 1
 	g.bag = g.bag[1:]
@@ -323,6 +330,10 @@ func (g *game) drawPiece() int {
 }
 
 func (g *game) queueNext() {
+	if g.challenge != nil {
+		g.next, g.nextPower = g.challenge.nextPiece(), piecePower{}
+		return
+	}
 	g.next, g.nextPower = g.drawPiece(), piecePower{}
 	// Independent of the shape roll, so powers never skew the 30-shape odds.
 	if g.mode == mixMode && rand.IntN(5) == 0 {
@@ -335,6 +346,13 @@ func (g *game) queueNext() {
 
 func (g *game) spawn() {
 	g.spawnAt = time.Time{}
+	if g.next == 0 {
+		g.over = true
+		if g.challenge != nil {
+			g.challenge.lost = true
+		}
+		return
+	}
 	g.current = piece{g.next, point{3, 0}, shapes[g.next-1]}
 	if g.next >= firstNewShapeID {
 		minX, maxX, minY := 5, 0, 5
@@ -344,13 +362,31 @@ func (g *game) spawn() {
 		g.current.origin = point{(boardWidth-(maxX-minX+1))/2 - minX, -minY}
 	}
 	g.currentPower = g.nextPower
-	g.queueNext()
+	if g.challenge != nil {
+		g.next, g.nextPower = 0, piecePower{}
+		if next := g.challenge.used + 1; next < len(g.challenge.rules.pieces) {
+			g.next = g.challenge.rules.pieces[next]
+		}
+	} else {
+		g.queueNext()
+	}
 	g.over = !g.fits(g.current)
+	if !g.over {
+		g.tagActiveCoin()
+	}
+	if g.over && g.challenge != nil {
+		g.challenge.lost = true
+	}
 }
 
 func (g *game) advanceSpawn(now time.Time) bool {
-	if g.spawnAt.IsZero() || now.Before(g.spawnAt) {
+	if g.over || g.clearCount != 0 || g.spawnAt.IsZero() || now.Before(g.spawnAt) {
 		return false
+	}
+	g.applyVersusAttack()
+	if g.over {
+		g.spawnAt = time.Time{}
+		return true
 	}
 	g.spawn()
 	return true
@@ -604,22 +640,36 @@ func (g *game) togglePause(now time.Time) {
 func (g *game) lock(now time.Time) {
 	g.lockAt = time.Time{}
 	g.impact = nil
+	if g.challenge != nil {
+		g.challenge.used++
+	}
 	for _, cell := range g.current.points() {
 		if g.current.origin.y+cell.y < 0 {
 			g.over = true
+			if g.challenge != nil {
+				g.challenge.lost = true
+			}
 			return
 		}
 	}
 	p := g.current
 	power := g.currentPower.resolved(p.id)
 	for i, cell := range p.points() {
-		g.board[p.origin.y+cell.y][p.origin.x+cell.x] = power.tileID(p.id, i)
+		x, y := p.origin.x+cell.x, p.origin.y+cell.y
+		g.board[y][x] = power.tileID(p.id, i)
+		if g.economy != nil && g.economy.Active == i+1 {
+			g.economy.Coins[y][x] = true
+		}
+	}
+	if g.economy != nil {
+		g.economy.Active = 0
 	}
 	if g.mode == mixMode {
 		g.settleBoardSand()
 	}
 	g.markFullRows()
-	if g.clearCount == 0 {
+	g.resolveChallenge()
+	if g.clearCount == 0 && !g.over {
 		if g.streak > 0 {
 			g.comboMisses++
 			if g.comboMisses == comboWindow {
@@ -634,7 +684,7 @@ func (g *game) markFullRows() {
 	for y, row := range g.board {
 		full := true
 		for _, id := range row {
-			if id == 0 {
+			if id == 0 || g.versus != nil && id == armorID {
 				full = false
 				break
 			}
@@ -649,6 +699,21 @@ func (g *game) markFullRows() {
 // Resolve explosions before compaction so the footprint matches the board the
 // player saw. Mark all clearing-row seeds before a breadth-first chain reaction.
 func (g *game) detonateClearingBombs() {
+	var seeds [][2]int
+	for y, clearing := range g.clearing {
+		if !clearing {
+			continue
+		}
+		for x, tile := range g.board[y] {
+			if tile == bombID {
+				seeds = append(seeds, [2]int{x, y})
+			}
+		}
+	}
+	g.detonateBombs(seeds)
+}
+
+func (g *game) detonateBombs(seeds [][2]int) {
 	var queued [boardHeight][boardWidth]bool
 	var bursts []bombBurst
 	enqueue := func(x, y, wave int) {
@@ -658,15 +723,8 @@ func (g *game) detonateClearingBombs() {
 		queued[y][x] = true
 		bursts = append(bursts, bombBurst{Center: [2]int{x, y}, Wave: wave, Debris: [][3]int{}})
 	}
-	for y, clearing := range g.clearing {
-		if !clearing {
-			continue
-		}
-		for x, tile := range g.board[y] {
-			if tile == bombID {
-				enqueue(x, y, 0)
-			}
-		}
+	for _, center := range seeds {
+		enqueue(center[0], center[1], 0)
 	}
 	for i := 0; i < len(bursts); i++ {
 		hit := bursts[i]
@@ -680,6 +738,9 @@ func (g *game) detonateClearingBombs() {
 					}
 					hit.Debris = append(hit.Debris, [3]int{col, row, id})
 					g.board[row][col] = 0
+					if g.economy != nil {
+						g.economy.Coins[row][col] = false
+					}
 				}
 			}
 		}
@@ -735,11 +796,23 @@ func (g *game) advanceClear(now time.Time) bool {
 	for read := boardHeight - 1; read >= 0; read-- {
 		if !g.clearing[read] {
 			g.board[write] = g.board[read]
+			if g.economy != nil {
+				g.economy.Coins[write] = g.economy.Coins[read]
+			}
 			write--
+		} else if g.economy != nil {
+			for _, tagged := range g.economy.Coins[read] {
+				if tagged {
+					g.economy.Earned++
+				}
+			}
 		}
 	}
 	for ; write >= 0; write-- {
 		g.board[write] = [boardWidth]int{}
+		if g.economy != nil {
+			g.economy.Coins[write] = [boardWidth]bool{}
+		}
 	}
 	g.streak++
 	g.comboMisses = 0
@@ -758,7 +831,8 @@ func (g *game) advanceClear(now time.Time) bool {
 		g.settleBoardSand()
 		g.markFullRows()
 	}
-	if g.clearCount == 0 {
+	g.resolveChallenge()
+	if g.clearCount == 0 && !g.over {
 		g.spawnAt = now.Add(spawnDelay)
 	}
 	return true
@@ -780,6 +854,9 @@ func (g *game) interval(now time.Time) time.Duration {
 	}
 	if !g.spawnAt.IsZero() {
 		return max(0, g.spawnAt.Sub(now))
+	}
+	if g.challenge != nil {
+		return g.challenge.fallInterval()
 	}
 	delay := 900 - 50*(g.level()-1)
 	return time.Duration(delay) * time.Millisecond

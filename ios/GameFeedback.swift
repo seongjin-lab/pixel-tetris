@@ -37,6 +37,8 @@ final class GameAudio: ObservableObject {
     private let queue = DispatchQueue(label: "pixel-tetris.audio", qos: .userInitiated)
     private var players: [String: AVAudioPlayer] = [:]
     private var prepared = false
+    private var musicPlayer: AVAudioPlayer?
+    private var musicTrack: String?
 
     func prepare() {
         queue.async { [self] in
@@ -54,12 +56,40 @@ final class GameAudio: ObservableObject {
         }
     }
 
-    func play(_ effects: [String]) {
-        guard !effects.isEmpty else { return }
+    func play(_ effects: [String], volume: Float) {
+        guard !effects.isEmpty, volume > 0 else { return }
         queue.async { [self] in
             for effect in effects {
+                players[effect]?.volume = volume
                 players[effect]?.currentTime = 0
                 players[effect]?.play()
+            }
+        }
+    }
+
+    func setMusic(_ track: String?, running: Bool, volume: Float) {
+        queue.async { [self] in
+            if track != musicTrack {
+                musicPlayer?.stop()
+                musicPlayer = nil
+                musicTrack = track
+                if let track,
+                   let url = Bundle.main.url(forResource: track, withExtension: "caf")
+                       ?? Bundle.main.url(forResource: track, withExtension: "caf", subdirectory: "Music"),
+                   let player = try? AVAudioPlayer(contentsOf: url) {
+                    player.numberOfLoops = -1
+                    player.prepareToPlay()
+                    musicPlayer = player
+                }
+            }
+            musicPlayer?.volume = volume * 0.62
+            if running && volume > 0 {
+                if musicPlayer?.isPlaying == false {
+                    try? AVAudioSession.sharedInstance().setActive(true)
+                    musicPlayer?.play()
+                }
+            } else {
+                musicPlayer?.pause()
             }
         }
     }

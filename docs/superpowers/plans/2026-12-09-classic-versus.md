@@ -1,0 +1,7 @@
+# Classic 1:1
+
+Add a distinct iOS online-only match without changing solo rules or using its saves, wallet or high scores. Game Center authenticates only when the player requests a match. Lobby supports the Game Center friend picker and automatic matching, two players, fresh match per attempt. No ranked matchmaking, game history or purchases.
+
+Both devices receive the same seven-bag seed from the handshake. Send cumulative completed line totals reliably and deduplicate by monotonic total. Send compact, bounded opponent board previews separately. Receive one permanent full-width steel floor row per cleared normal line. Apply queued rows at the safe point before the next piece starts. Shift the board upward; top overflow ends the match. Steel is never a clear candidate and never scores. Show a count of pending incoming steel alongside a live opponent preview. In-game leave explicitly forfeits; avoid pausing one board while its peer is playing. Treat transport failure separately from a gameplay top-out; no claims of ranked-grade anti-cheat or reconnect in the first version.
+
+Verify Go placement, no armor clears, row shifting/top-out, bag equality and solo isolation. Verify Swift GameKit API compilation, protocol bounds and lobby UI. Verify local bridge using a simulator-only debug test fixture with no fixture in release. Signed two-device Game Center matching and delivery are a separate verification gate.

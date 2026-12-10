@@ -1,0 +1,106 @@
+import Foundation
+
+enum WalletProduct: String {
+    case swap, bomb, robot, cat, slime, secretTheme
+}
+
+/// Saved as a single versioned value. Each classic/arcade save has its own
+/// cumulative receipt so reloading a run cannot pay for the same coin twice.
+struct PixelWallet: Codable, Equatable {
+    private struct Receipt: Codable, Equatable {
+        var run: String
+        var total: Int
+    }
+
+    private(set) var coins = 0
+    private(set) var swaps = 0
+    private(set) var bombs = 0
+    private(set) var catUnlocked = false
+    private(set) var slimeUnlocked = false
+    private(set) var secretUnlocked = false
+    private(set) var equipped = "robot"
+    private(set) var secretEquipped = false
+    private var classicReceipt: Receipt?
+    private var arcadeReceipt: Receipt?
+    private var challengeClaims: UInt64 = 0
+
+    @discardableResult
+    mutating func collect(run: String, total: Int, mixed: Bool) -> Int {
+        guard !run.isEmpty, total >= 0 else { return 0 }
+        let receipt = mixed ? arcadeReceipt : classicReceipt
+        let previous = receipt?.run == run ? receipt?.total ?? 0 : 0
+        guard previous <= total else { return 0 }
+        let current = Receipt(run: run, total: total)
+        if mixed { arcadeReceipt = current } else { classicReceipt = current }
+        let added = total - previous
+        coins += added
+        return added
+    }
+
+    static func challengeReward(stage: Int) -> Int {
+        guard (0..<40).contains(stage) else { return 0 }
+        return [5, 9, 13, 18][stage / 10] + (stage % 10) / 3
+    }
+
+    @discardableResult
+    mutating func grantChallenge(stage: Int) -> Int {
+        let reward = Self.challengeReward(stage: stage)
+        guard reward > 0 else { return 0 }
+        let bit: UInt64 = 1 << stage
+        guard challengeClaims & bit == 0 else { return 0 }
+        challengeClaims |= bit
+        coins += reward
+        return reward
+    }
+
+    /// Reconciles clears from versions before the wallet, and repairs any
+    /// interruption between updating chapter progress and writing the wallet.
+    @discardableResult
+    mutating func grantExistingChallenges(progress: Int) -> Int {
+        let oldBalance = coins
+        for theme in 0..<4 where theme < 3 || secretUnlocked {
+            let cleared = min(10, (progress >> (theme * 4)) & 0xF)
+            for level in 0..<cleared {
+                grantChallenge(stage: theme * 10 + level)
+            }
+        }
+        return coins - oldBalance
+    }
+
+    mutating func buy(_ product: WalletProduct, cost: Int) -> Bool {
+        guard cost >= 0 else { return false }
+        switch product {
+        case .robot:
+            equipped = product.rawValue
+            return true
+        case .cat where catUnlocked, .slime where slimeUnlocked:
+            equipped = product.rawValue
+            return true
+        case .secretTheme where secretUnlocked:
+            secretEquipped.toggle()
+            return true
+        default:
+            break
+        }
+        guard coins >= cost else { return false }
+        coins -= cost
+        switch product {
+        case .swap: swaps += 1
+        case .bomb: bombs += 1
+        case .cat: catUnlocked = true; equipped = product.rawValue
+        case .slime: slimeUnlocked = true; equipped = product.rawValue
+        case .secretTheme: secretUnlocked = true; secretEquipped = true
+        case .robot: break
+        }
+        return true
+    }
+
+    mutating func use(_ product: WalletProduct) -> Bool {
+        switch product {
+        case .swap where swaps > 0: swaps -= 1
+        case .bomb where bombs > 0: bombs -= 1
+        default: return false
+        }
+        return true
+    }
+}

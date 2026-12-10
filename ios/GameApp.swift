@@ -53,13 +53,27 @@ private struct Frame: Decodable {
     let feedback: String
     let mixed: Bool
 
-    let cells, next, nextTiles: [Int]
+    let cells, next: [Int]
+    let nextTiles: [Int]?
     let nextPower: Int?
-    let score, level, combo, comboPoints, multi, linePoints: Int
-    let paused, over, bright: Bool
+    let score, lines, level, combo, comboPoints, multi, linePoints: Int
+    let paused, over, danger, bright: Bool
     let sounds: [String]?
     let drop: DropFrame?
     let impact: ArcadeImpact?
+    let challenge: ChallengeFrame?
+    let versus: VersusFrame?
+    let coinCells: [Int]?
+    let coinRunID: String?
+    let coinsEarned: Int?
+    let itemSwapReady, itemBombReady: Bool?
+    let itemUsed: String?
+    let itemBombCenter: [Int]?
+}
+
+private struct VersusFrame: Decodable {
+    let pending: Int
+    let armored: Int
 }
 
 private struct DropFrame: Decodable {
@@ -67,6 +81,7 @@ private struct DropFrame: Decodable {
     let cells: [[Int]]
     let tiles: [Int]
     let offset: CGFloat
+    let coinIndex: Int?
 }
 
 @main
@@ -87,7 +102,7 @@ struct PixelTetrisApp: App {
 
 private struct GameView: View {
     private enum Popup {
-        case settings, help, paused, gameOver
+        case settings, help, paused, gameOver, challengeResult, versusLeave, versusResult
     }
 
     @Environment(\.scenePhase) private var scenePhase
@@ -105,6 +120,11 @@ private struct GameView: View {
     @State private var clearFeedback = UINotificationFeedbackGenerator()
     @StateObject private var clock = GameClock()
     @StateObject private var audio = GameAudio()
+    @StateObject private var versus = PixelVersusSession()
+    @State private var showingVersus = false
+    @State private var versusOutcome: VersusOutcome?
+    @State private var versusLocalLost = false
+    @State private var versusRemoteLost = false
     private let decoder = JSONDecoder()
     @AppStorage("classicHighScore") private var classicBest = 0
     @State private var hasSavedGame = false
@@ -113,14 +133,76 @@ private struct GameView: View {
     @State private var requestedPopup: Popup?
     @State private var resumeAfterSettings = false
     @AppStorage("soundEnabled") private var soundEnabled = true
+    @AppStorage("effectsVolume") private var effectsVolume = 1.0
+    @AppStorage("musicVolume") private var musicVolume = 0.65
+    @AppStorage("hapticsEnabled") private var hapticsEnabled = true
+    @AppStorage("challengeProgressV1") private var challengeProgress = 0
+    @State private var showingChallenges = false
+    @State private var challengeThemeID: Int?
+    @State private var mascotReaction: ChallengeMascotMood?
+    @State private var mascotReactionUntil = Date.distantPast
+    @AppStorage("pixelWalletV1") private var savedWallet = Data()
+    @State private var wallet = PixelWallet()
+    @State private var showingShop = false
+    @State private var stageCoinAward = 0
+    @State private var walletNotice: String?
+    @State private var walletNoticeUntil = Date.distantPast
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var bombFlight: BombFlight?
+    private struct BombFlight {
+        let target: [Int]
+        let start: Date
+        let duration: TimeInterval
+        let previous: Frame
+    }
+    private var visibleFrame: Frame? { bombFlight?.previous ?? frame }
+
+    private struct MusicState: Equatable {
+        let track: String?
+        let running: Bool
+        let volume: Float
+    }
+
+    private var musicState: MusicState {
+        let track: String?
+        if let frame {
+            switch frame.challenge?.theme?.id {
+            case 0: track = "harbor"
+            case 1: track = "desert"
+            case 2: track = "snow"
+            case 3: track = "station"
+            default: track = frame.mixed ? "arcade" : "classic"
+            }
+        } else {
+            track = requestedPopup == .settings ? "classic" : nil
+        }
+        let finished = frame?.over == true || frame?.challenge?.finished == true || versusOutcome != nil
+        let running = scenePhase == .active && !finished
+            && (frame?.paused != true || requestedPopup == .settings)
+        return MusicState(track: track, running: running, volume: Float(musicVolume))
+    }
 
     var body: some View {
         Group {
-            if frame == nil {
+            if frame == nil && showingVersus {
+                VersusLobbyView(status: versus.statusText, isSearching: versus.isSearching,
+                                onConnect: requestVersusMatch,
+                                onBack: { versus.leave(notifyOpponent: false); showingVersus = false })
+            } else if frame == nil && showingShop {
+                PixelShopView(wallet: wallet, onSelect: selectProduct, onClose: { showingShop = false })
+            } else if frame == nil && showingChallenges {
+                ChallengeSelectView(themeID: $challengeThemeID, progress: challengeProgress,
+                                    secretUnlocked: wallet.secretUnlocked,
+                                    onExit: { showingChallenges = false; challengeThemeID = nil },
+                                    onPlay: startChallenge)
+            } else if frame == nil {
                 MainMenuView(classicBest: classicBest, arcadeBest: mixBest,
                              hasClassicSave: hasSavedGame, hasArcadeSave: hasSavedMix,
                              onAction: action, onSettings: openSettings,
-                             onHelp: { requestedPopup = .help })
+                             onHelp: { requestedPopup = .help },
+                             onChallenge: { showingChallenges = true },
+                             onVersus: { showingVersus = true },
+                             coins: wallet.coins, onShop: { showingShop = true })
             } else {
                 gameplayScreen
             }
@@ -135,6 +217,8 @@ private struct GameView: View {
         }
         .background(backdrop.ignoresSafeArea())
         .onAppear {
+            wallet = (try? decoder.decode(PixelWallet.self, from: savedWallet)) ?? PixelWallet()
+            updateWallet { _ = $0.grantExistingChallenges(progress: challengeProgress) }
             let directory = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             if let directory {
                 let saveDir = directory.appendingPathComponent("pixel-tetris", isDirectory: true)
@@ -148,6 +232,7 @@ private struct GameView: View {
             landingFeedback.prepare()
             blastFeedback.prepare()
             clearFeedback.prepare()
+            versus.onEvent = handleVersusEvent
             clock.start { action("tick") }
             if frame != nil { clock.schedule(after: PTNextTick()) }
         }
@@ -161,15 +246,56 @@ private struct GameView: View {
         }
         .task(id: blastStarted) {
             guard !blastBursts.isEmpty else { return }
-            let duration = (blastBursts.map(\.delay).max() ?? 0) + PixelBlast.duration
+            let duration = max(0, blastStarted.timeIntervalSinceNow)
+                + (blastBursts.map(\.delay).max() ?? 0) + PixelBlast.duration
             do {
                 try await Task.sleep(for: .seconds(duration))
                 blastBursts = []
             } catch { }
         }
-        .onDisappear { clock.stop(); audio.stop() }
+        .task(id: mascotReactionUntil) {
+            guard mascotReaction != nil else { return }
+            let delay = max(0, mascotReactionUntil.timeIntervalSinceNow)
+            do {
+                try await Task.sleep(for: .seconds(delay))
+                mascotReaction = nil
+            } catch { }
+        }
+        .task(id: walletNoticeUntil) {
+            guard walletNotice != nil else { return }
+            do {
+                try await Task.sleep(for: .seconds(max(0, walletNoticeUntil.timeIntervalSinceNow)))
+                walletNotice = nil
+            } catch { }
+        }
+        .task(id: bombFlight?.start) {
+            guard let flight = bombFlight else { return }
+            do {
+                try await Task.sleep(for: .seconds(max(0, flight.start.addingTimeInterval(flight.duration).timeIntervalSinceNow)))
+                bombFlight = nil
+                if scenePhase == .active {
+                    if hapticsEnabled { blastFeedback.impactOccurred() }
+                    clock.schedule(after: PTNextTick())
+                }
+            } catch { }
+        }
+        .onChange(of: musicState, initial: true) { _, state in
+            audio.setMusic(state.track, running: state.running, volume: state.volume)
+        }
+        .onDisappear {
+            versus.onEvent = nil
+            versus.leave(notifyOpponent: frame?.versus != nil && versusOutcome == nil)
+            clock.stop()
+            audio.stop()
+            audio.setMusic(nil, running: false, volume: 0)
+        }
         .onChange(of: scenePhase) { _, phase in
+            if frame?.versus != nil {
+                if phase == .background && versusOutcome == nil { forfeitVersus() }
+                return
+            }
             if phase != .active {
+                bombFlight = nil
                 action("background")
                 clock.schedule(after: -1)
                 audio.stop()
@@ -196,10 +322,34 @@ private struct GameView: View {
             let rim = PixelCorner(step: 4)
 
             VStack(spacing: 5) {
-                iconButton("gearshape.fill", "환경설정") { openSettings() }
-                    .accessibilityIdentifier("hud-settings")
-                    .frame(maxWidth: .infinity, alignment: .trailing)
-                    .frame(height: toolbarHeight)
+                HStack {
+                    if let challenge = frame?.challenge, let theme = challenge.theme {
+                        Text("\(theme.name) · \(challenge.number)단계")
+                            .font(.system(.subheadline, design: .monospaced).weight(.heavy))
+                            .foregroundStyle(theme.tint)
+                            .lineLimit(1)
+                            .accessibilityIdentifier("challenge-current-stage")
+                    } else if frame?.versus != nil {
+                        Text("클래식 1:1")
+                            .font(.system(.subheadline, design: .monospaced).weight(.heavy))
+                            .foregroundStyle(ArcadeSkin.color(0x81e6cc))
+                            .accessibilityIdentifier("versus-match-active")
+                    } else {
+                        gameplayItems
+                    }
+                    Spacer(minLength: 0)
+                    if frame?.versus != nil {
+                        iconButton("rectangle.portrait.and.arrow.right", "대전 나가기") {
+                            requestedPopup = .versusLeave
+                        }
+                        .accessibilityIdentifier("versus-leave")
+                    } else {
+                        iconButton("gearshape.fill", "환경설정") { openSettings() }
+                            .accessibilityIdentifier("hud-settings")
+                            .disabled(bombFlight != nil)
+                    }
+                }
+                .frame(height: toolbarHeight)
 
                 VStack(spacing: 5) {
                     board(cell)
@@ -233,7 +383,7 @@ private struct GameView: View {
         }
         .background {
             GeometryReader { viewport in
-                Image("DuskValley")
+                Image(frame?.challenge?.theme?.artwork ?? (wallet.secretEquipped ? "SecretStation" : "DuskValley"))
                     .resizable()
                     .interpolation(.none)
                     .scaledToFill()
@@ -254,7 +404,10 @@ private struct GameView: View {
     }
 
     private var activePopup: Popup? {
+        if versusOutcome != nil { return .versusResult }
         if let requestedPopup { return requestedPopup }
+        if frame?.versus != nil { return nil }
+        if frame?.challenge?.finished == true { return .challengeResult }
         if frame?.over == true { return .gameOver }
         if frame?.paused == true { return .paused }
         return nil
@@ -279,25 +432,70 @@ private struct GameView: View {
         case .settings: closeSettings()
         case .help: requestedPopup = nil
         case .paused: action("pause")
-        case .gameOver: showMenu()
+        case .gameOver, .challengeResult: showMenu()
+        case .versusLeave: requestedPopup = nil
+        case .versusResult: endVersusToLobby()
         }
     }
 
     @ViewBuilder
     private func popupContent(_ popup: Popup, height: CGFloat) -> some View {
         switch popup {
+        case .versusLeave:
+            popupCard("대전 나가기", icon: "rectangle.portrait.and.arrow.right", id: "versus-leave",
+                      close: { requestedPopup = nil }) {
+                Text("나가면 이 판을 포기해요. 대전은 일시정지되지 않아요.")
+                    .font(.subheadline)
+                    .foregroundStyle(ink.opacity(0.75))
+                settingsRow("계속하기", icon: "play.fill", id: "versus-continue", prominent: true) {
+                    requestedPopup = nil
+                }
+                settingsRow("포기하고 나가기", icon: "rectangle.portrait.and.arrow.right", id: "versus-leave-confirm") {
+                    forfeitVersus()
+                }
+            }
+        case .versusResult:
+            if let outcome = versusOutcome {
+                popupCard(outcome.title, icon: (outcome == .win || outcome == .opponentForfeitWin) ? "trophy.fill" : "flag.checkered",
+                          id: "versus-result") {
+                    Text(outcome.message).font(.subheadline).foregroundStyle(ink.opacity(0.8))
+                    if let frame {
+                        Text("내가 지운 줄 \(frame.lines) · 상대 \(versus.opponentLines)")
+                            .font(.footnote.weight(.semibold).monospacedDigit())
+                            .foregroundStyle(accent)
+                    }
+                    settingsRow("로비로", icon: "arrow.uturn.backward", id: "versus-return-lobby", prominent: true) {
+                        endVersusToLobby()
+                    }
+                    settingsRow("메인 화면", icon: "house.fill", id: "versus-return") {
+                        endVersusToLobby()
+                        showingVersus = false
+                    }
+                }
+            }
         case .settings:
             popupCard("환경설정", icon: "gearshape.fill", id: "settings", close: { closeSettings() }) {
-                settingsRow("효과음", icon: soundEnabled ? "speaker.wave.2.fill" : "speaker.slash.fill",
-                            detail: soundEnabled ? "켜짐" : "꺼짐", id: "settings-sound") {
-                    soundEnabled.toggle()
+                volumeSetting("배경음", icon: "music.note", id: "settings-music-volume", value: $musicVolume)
+                volumeSetting("효과음", icon: "speaker.wave.2.fill", id: "settings-effects-volume",
+                              value: Binding(get: { soundEnabled ? effectsVolume : 0 }, set: {
+                    soundEnabled = $0 > 0
+                    effectsVolume = $0
+                }))
+                Toggle(isOn: $hapticsEnabled) {
+                    Label("햅틱", systemImage: "waveform")
+                        .font(.system(size: 14, weight: .semibold))
                 }
+                .tint(accent)
+                .padding(.horizontal, 9)
+                .frame(minHeight: 44)
+                .background { PixelCorner(step: 2).fill(ArcadeSkin.key.opacity(0.30)) }
+                .accessibilityIdentifier("settings-haptics")
                 if frame != nil {
                     settingsRow("다시 시작", icon: "arrow.counterclockwise", id: "settings-restart") {
-                        action("restart")
+                        restartCurrent()
                         closeSettings(resuming: false)
                     }
-                    settingsRow("메인 화면", icon: "house.fill", id: "settings-menu") {
+                    settingsRow(exitTitle, icon: "house.fill", id: "settings-menu") {
                         showMenu()
                         closeSettings(resuming: false)
                     }
@@ -320,8 +518,39 @@ private struct GameView: View {
                 settingsRow("계속하기", icon: "play.fill", id: "pause", prominent: true) {
                     action("pause")
                 }
-                settingsRow("메인 화면", icon: "house.fill", id: "pause-menu") {
+                settingsRow(exitTitle, icon: "house.fill", id: "pause-menu") {
                     showMenu()
+                }
+            }
+        case .challengeResult:
+            if let ended = frame?.challenge {
+                popupCard(ended.won ? "스테이지 클리어" : "다시 도전", icon: ended.won ? "flag.checkered" : "arrow.counterclockwise", id: "challenge-result") {
+                    ShopCompanion(kind: wallet.equipped, mood: ended.won ? .victory : .defeat, tint: ended.theme?.tint ?? accent)
+                        .frame(width: 58, height: 66)
+                        .frame(maxWidth: .infinity)
+                    Text(ended.won && ended.nextStage == nil
+                         ? "\(ended.theme?.name ?? "") 10단계를 모두 클리어했어요."
+                         : "지운 줄 \(ended.cleared) / \(ended.target)")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(ink.opacity(0.8))
+                        .padding(.vertical, 3)
+                    if ended.won && stageCoinAward > 0 {
+                        Label("+\(stageCoinAward) 코인", systemImage: "centsign.circle.fill")
+                            .font(.subheadline.weight(.heavy).monospacedDigit())
+                            .foregroundStyle(gold)
+                            .accessibilityIdentifier("challenge-coin-reward")
+                    }
+                    if ended.won, let next = ended.nextStage {
+                        settingsRow("다음 스테이지", icon: "chevron.right", id: "challenge-next", prominent: true) {
+                            startChallenge(next)
+                        }
+                    }
+                    settingsRow("다시 하기", icon: "arrow.counterclockwise", id: "challenge-retry", prominent: !ended.won) {
+                        startChallenge(ended.stage)
+                    }
+                    settingsRow("스테이지 선택", icon: "square.grid.2x2", id: "challenge-stage-list") {
+                        showMenu()
+                    }
                 }
             }
         case .gameOver:
@@ -341,6 +570,8 @@ private struct GameView: View {
                             bestRecord(ended.mixed ? mixBest : classicBest, id: "game-over-best")
                         }
                         Spacer(minLength: 0)
+                        ShopCompanion(kind: wallet.equipped, mood: .defeat, tint: mascotTint(ended))
+                            .frame(width: 46, height: 58)
                     }
                     .padding(.horizontal, 4)
                     .padding(.bottom, 6)
@@ -427,6 +658,27 @@ private struct GameView: View {
         if shouldResume { action("pause") }
     }
 
+    private func volumeSetting(_ title: String, icon: String, id: String, value: Binding<Double>) -> some View {
+        VStack(spacing: 3) {
+            HStack {
+                Label(title, systemImage: icon)
+                    .font(.system(size: 14, weight: .semibold))
+                Spacer()
+                Text(value.wrappedValue == 0 ? "끔" : "\(Int((value.wrappedValue * 100).rounded()))%")
+                    .font(.system(size: 12, weight: .bold, design: .monospaced))
+                    .foregroundStyle(accent)
+            }
+            .accessibilityHidden(true)
+            Slider(value: value, in: 0...1, step: 0.05)
+                .tint(accent)
+                .accessibilityLabel(title)
+                .accessibilityIdentifier(id)
+        }
+        .padding(.horizontal, 9)
+        .padding(.vertical, 6)
+        .background { PixelCorner(step: 2).fill(ArcadeSkin.key.opacity(0.30)) }
+    }
+
     private func settingsRow(_ label: String, icon: String, detail: String? = nil,
                              id: String, prominent: Bool = false, action: @escaping () -> Void) -> some View {
         let shape = PixelCorner(step: 2)
@@ -460,6 +712,12 @@ private struct GameView: View {
             boardCanvas(cell, date: timeline.date)
         }
         .frame(width: 10 * cell, height: 20 * cell)
+        .overlay { coinMarks(cell) }
+        .overlay {
+            if let flight = bombFlight {
+                ShopBombFlight(target: flight.target, start: flight.start, duration: flight.duration)
+            }
+        }
         .clipped()
         .overlay {
             Rectangle()
@@ -497,7 +755,7 @@ private struct GameView: View {
             })
             for row in 0..<20 {
                 for col in 0..<10 {
-                    let id = frame?.cells[row * 10 + col] ?? 0
+                    let id = visibleFrame?.cells[row * 10 + col] ?? 0
                     if id != 0 && !(id == ArcadeTile.sand && animatedSand.contains(row * 10 + col)) {
                         tile(context, fallingTile([col, row], cell, offset: 0), id)
                     }
@@ -510,12 +768,32 @@ private struct GameView: View {
                 PixelBlast.draw(context, cell: cell, cells: burst.cells, center: burst.center,
                                 debris: burst.debris ?? [], elapsed: elapsed - burst.delay, displayScale: displayScale)
             }
-            if let drop = frame?.drop {
+            if let drop = visibleFrame?.drop {
                 for (i, point) in drop.cells.enumerated() {
                     tile(context, fallingTile(point, cell, offset: drop.offset), drop.tiles[i])
                 }
             }
         }
+    }
+
+    private func coinMarks(_ cell: CGFloat) -> some View {
+        ZStack(alignment: .topLeading) {
+            Color.clear
+            ForEach(visibleFrame?.coinCells ?? [], id: \.self) { index in
+                if (0..<200).contains(index) {
+                    CoinTileMark().frame(width: cell, height: cell)
+                        .offset(x: CGFloat(index % 10) * cell, y: CGFloat(index / 10) * cell)
+                }
+            }
+            if let drop = visibleFrame?.drop, let index = drop.coinIndex,
+               drop.cells.indices.contains(index) {
+                let point = drop.cells[index]
+                CoinTileMark().frame(width: cell, height: cell)
+                    .offset(x: CGFloat(point[0]) * cell, y: (CGFloat(point[1]) + drop.offset) * cell)
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 
     private func drawFallingSand(_ context: GraphicsContext, cell: CGFloat, trails: [[[Int]]], progress: Double) {
@@ -550,6 +828,22 @@ private struct GameView: View {
                width: cell, height: cell)
     }
 
+    private var exitTitle: String { frame?.challenge == nil ? "메인 화면" : "스테이지 선택" }
+
+    private func startChallenge(_ stage: Int) {
+        guard let theme = ChallengeTheme.theme(for: stage),
+              theme.id != ChallengeTheme.secretID || wallet.secretUnlocked,
+              ChallengeProgress.unlocked(stage, in: challengeProgress) else { return }
+        challengeThemeID = theme.id
+        showingChallenges = true
+        action("challenge:\(stage)")
+    }
+
+    private func restartCurrent() {
+        if let challenge = frame?.challenge { startChallenge(challenge.stage) }
+        else { action("restart") }
+    }
+
     private func showMenu() {
         action("menu")
         frame = nil
@@ -557,6 +851,67 @@ private struct GameView: View {
         blastBursts = []
         refreshContinues()
         clock.schedule(after: -1)
+    }
+
+    private func requestVersusMatch() {
+        guard frame == nil, showingVersus else { return }
+#if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("--versus-local-ui-test") {
+            handleVersusEvent(.started(23))
+            handleVersusEvent(.attack(2))
+            return
+        }
+#endif
+        versus.findMatch()
+    }
+
+    private func handleVersusEvent(_ event: PixelVersusEvent) {
+        switch event {
+        case .started(let seed):
+            guard frame == nil, !showingShop, !showingChallenges, requestedPopup == nil,
+                  scenePhase == .active else {
+                versus.leave()
+                return
+            }
+            showingVersus = true
+            versusOutcome = nil
+            versusLocalLost = false
+            versusRemoteLost = false
+            action("versus:\(seed)")
+        case .attack(let count):
+            guard frame?.versus != nil, versusOutcome == nil, count > 0 else { return }
+            action("versusAttack:\(min(count, 20))")
+        case .opponentLost:
+            guard frame?.versus != nil else { return }
+            if versusOutcome == .forfeit || versusOutcome == .disconnected { return }
+            versusRemoteLost = true
+            finishVersus(versusLocalLost ? .draw : .win)
+        case .opponentForfeited:
+            guard frame?.versus != nil, versusOutcome == nil else { return }
+            finishVersus(.opponentForfeitWin)
+        case .opponentLeft:
+            guard frame?.versus != nil, versusOutcome == nil else { return }
+            finishVersus(.disconnected)
+        }
+    }
+
+    private func finishVersus(_ outcome: VersusOutcome) {
+        versusOutcome = outcome
+        requestedPopup = nil
+        clock.schedule(after: -1)
+    }
+
+    private func forfeitVersus() {
+        guard frame?.versus != nil, versusOutcome == nil else { return }
+        finishVersus(.forfeit)
+        versus.leave()
+    }
+
+    private func endVersusToLobby() {
+        versus.leave(notifyOpponent: false)
+        showMenu()
+        versusOutcome = nil
+        requestedPopup = nil
     }
 
     private func refreshContinues() {
@@ -576,7 +931,11 @@ private struct GameView: View {
     private var sidebar: some View {
         let panel = PixelCorner(step: 2)
         return VStack(spacing: 8) {
-            if let current = frame, !current.over {
+            if let challenge = frame?.challenge {
+                challengeHud(challenge)
+            } else if let current = frame, let match = current.versus {
+                versusHud(match, lines: current.lines)
+            } else if let current = frame, !current.over {
                 hudScore(current.score)
                 levelBadge(current.level)
             }
@@ -584,12 +943,78 @@ private struct GameView: View {
                 .padding(.top, 3)
 
             Spacer(minLength: 0)
+
+            if let current = frame {
+                ZStack {
+                    ShopCompanion(kind: wallet.equipped, mood: mascotMood(current), tint: mascotTint(current))
+                }
+                .frame(width: 46, height: 58)
+                .padding(.bottom, 4)
+                .allowsHitTesting(false)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("픽셀 캐릭터")
+                .accessibilityAddTraits(.isImage)
+                .accessibilityIdentifier("gameplay-mascot")
+            }
         }
         .padding(6)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .foregroundStyle(ink)
         .background { panel.fill(ArcadeSkin.well.opacity(0.65)) }
         .overlay { panel.strokeBorder(ArcadeSkin.seam.opacity(0.55), lineWidth: 1).allowsHitTesting(false) }
+    }
+
+    private func versusHud(_ match: VersusFrame, lines: Int) -> some View {
+        VStack(spacing: 6) {
+            VersusOpponentMap(cells: versus.opponentCells, name: versus.opponentName, lines: versus.opponentLines)
+            Text("내 공격 \(lines)")
+                .foregroundStyle(ArcadeSkin.color(0x81e6cc))
+            Text("철갑 대기 \(match.pending)")
+                .foregroundStyle(match.pending == 0 ? ink.opacity(0.7) : gold)
+                .accessibilityIdentifier("versus-pending")
+            Text("철갑 \(match.armored)")
+                .foregroundStyle(ink.opacity(0.72))
+                .accessibilityIdentifier("versus-armored")
+        }
+        .font(.system(size: 10, weight: .bold, design: .monospaced))
+        .lineLimit(1)
+        .minimumScaleFactor(0.68)
+    }
+
+    private func mascotTint(_ current: Frame) -> Color {
+        current.challenge?.theme?.tint ?? (current.mixed ? ArcadeSkin.amber : accent)
+    }
+
+    private func mascotMood(_ current: Frame) -> ChallengeMascotMood {
+        if current.versus != nil && (versusOutcome == .win || versusOutcome == .opponentForfeitWin) { return .victory }
+        if current.challenge?.won == true { return .victory }
+        if current.over || current.challenge?.finished == true { return .defeat }
+        if mascotReaction == .clear { return .clear }
+        if current.danger { return .danger }
+        return mascotReaction ?? .idle
+    }
+
+    private func challengeHud(_ frame: ChallengeFrame) -> some View {
+        let tint = frame.theme?.tint ?? accent
+        return VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text("목표 줄").font(.system(size: 10, weight: .semibold))
+                Text("\(frame.cleared)/\(frame.target)")
+                    .font(.system(size: 18, weight: .heavy, design: .monospaced))
+                    .foregroundStyle(tint)
+            }
+            VStack(alignment: .leading, spacing: 3) {
+                Text("남은 블록").font(.system(size: 10, weight: .semibold))
+                Text("\(frame.remaining)")
+                    .font(.system(size: 18, weight: .heavy, design: .monospaced))
+                    .foregroundStyle(tint)
+            }
+        }
+        .lineLimit(1).minimumScaleFactor(0.68)
+        .padding(.horizontal, 3)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("challenge-hud")
     }
 
     private func hudScore(_ score: Int) -> some View {
@@ -635,8 +1060,9 @@ private struct GameView: View {
             Canvas { context, size in
                 guard let frame else { return }
                 let next = frame.next
-                let coordinates = stride(from: 1, to: next.count, by: 2).map { (next[$0], next[$0 + 1]) }
-                guard let minX = coordinates.map(\.0).min(), let maxX = coordinates.map(\.0).max(),
+                let coordinates = stride(from: 1, to: max(1, next.count - 1), by: 2).map { (next[$0], next[$0 + 1]) }
+                guard let tiles = frame.nextTiles, tiles.count == coordinates.count,
+                      let minX = coordinates.map(\.0).min(), let maxX = coordinates.map(\.0).max(),
                       let minY = coordinates.map(\.1).min(), let maxY = coordinates.map(\.1).max() else { return }
                 let cols = CGFloat(maxX - minX + 1), rows = CGFloat(maxY - minY + 1)
                 let c = min(12, min(size.width / cols, size.height / rows))
@@ -644,7 +1070,7 @@ private struct GameView: View {
                 for (i, coordinate) in coordinates.enumerated() {
                     let (col, row) = coordinate
                     tile(context, CGRect(x: x + CGFloat(col - minX) * c,
-                                         y: y + CGFloat(row - minY) * c, width: c, height: c), frame.nextTiles[i])
+                                         y: y + CGFloat(row - minY) * c, width: c, height: c), tiles[i])
                 }
             }
             .frame(width: 49, height: 31)
@@ -659,7 +1085,11 @@ private struct GameView: View {
 
     private var footer: some View {
         Group {
-            if let frame, frame.comboPoints > 0 || frame.multi > 1 {
+            if let walletNotice {
+                Text(walletNotice)
+                    .font(.system(size: 12, weight: .bold, design: .monospaced))
+                    .foregroundStyle(gold)
+            } else if let frame, frame.comboPoints > 0 || frame.multi > 1 {
                 HStack(spacing: 8) {
                     if frame.comboPoints > 0 {
                         reward("\(frame.combo) 콤보", frame.comboPoints, accent, bright: frame.bright)
@@ -691,7 +1121,7 @@ private struct GameView: View {
     }
 
     private var acceptsTouch: Bool {
-        activePopup == nil && scenePhase == .active && frame?.paused == false && frame?.over == false
+        activePopup == nil && bombFlight == nil && scenePhase == .active && frame?.paused == false && frame?.over == false
     }
 
     private var touchPad: some View {
@@ -725,8 +1155,13 @@ private struct GameView: View {
     }
 
     private func tile(_ context: GraphicsContext, _ rect: CGRect, _ id: Int) {
+        if let theme = frame?.challenge?.theme,
+           ChallengeBlockSkin.draw(context, in: rect, tile: id, theme: theme.id, scale: displayScale) {
+            return
+        }
         let fill, edge: Color
         switch id {
+        case 13: (fill, edge) = (Color(rgb: 0x637582), Color(rgb: 0xc1d3df))
         case ArcadeTile.clearFlash: (fill, edge) = (ink, accent)
         case ArcadeTile.clearDim: (fill, edge) = (frameColor, ink)
         case 1 ... ArcadeTile.sand: (fill, edge) = (fills[id - 1], edges[id - 1])
@@ -741,59 +1176,180 @@ private struct GameView: View {
             mark = [0b0000101,0b0001010,0b0011000,0b0111100,0b1111110,0b1111110,0b0111100]
         case ArcadeTile.sand:
             mark = [0b0100010,0b0001000,0b1000001,0b0010100,0b0000010,0b0101000,0b0000001]
+        case 13:
+            mark = [0b1000001,0b0100010,0b0010100,0b0001000,0b0010100,0b0100010,0b1000001]
         default: mark = nil
         }
         PixelBlockSprite.draw(context, in: rect, fill: fill, shine: edge, mark: mark, scale: displayScale)
     }
 
+    private var gameplayItems: some View {
+        HStack(spacing: 7) {
+            HStack(spacing: 4) {
+                CoinTileMark().frame(width: 17, height: 17).accessibilityHidden(true)
+                Text(wallet.coins, format: .number).monospacedDigit()
+                    .lineLimit(1).minimumScaleFactor(0.7)
+            }
+            .font(.system(size: 13, weight: .heavy, design: .monospaced))
+            .foregroundStyle(gold)
+            .padding(.horizontal, 6)
+            .frame(minHeight: 36)
+            .background { PixelCorner(step: 2).fill(well) }
+            .accessibilityLabel("보유 코인 \(wallet.coins)")
+            .accessibilityIdentifier("gameplay-coin-balance")
+            itemButton("arrow.triangle.2.circlepath", ready: frame?.itemSwapReady == true,
+                       title: "다음 블록 교체", count: wallet.swaps, command: "itemSwap", id: "gameplay-item-swap")
+            itemButton("burst.fill", ready: frame?.itemBombReady == true,
+                       title: "폭탄", count: wallet.bombs, command: "itemBomb", id: "gameplay-item-bomb")
+        }
+    }
+
+    private func itemButton(_ icon: String, ready: Bool, title: String, count: Int,
+                            command: String, id: String) -> some View {
+        Button { action(command) } label: {
+            HStack(spacing: 3) {
+                Image(systemName: icon)
+                Text(count, format: .number).monospacedDigit().lineLimit(1)
+            }
+            .font(.system(size: 12, weight: .heavy, design: .monospaced))
+            .foregroundStyle(count > 0 && ready ? ink : ink.opacity(0.45))
+            .padding(.horizontal, 6)
+            .frame(minWidth: 44, minHeight: 44)
+            .background { PixelCorner(step: 2).fill(count > 0 ? ArcadeSkin.key : well) }
+            .overlay { PixelCorner(step: 2).strokeBorder(frameColor, lineWidth: 1).allowsHitTesting(false) }
+        }
+        .buttonStyle(PixelButton())
+        .disabled(count == 0 || !ready || !acceptsTouch)
+        .accessibilityLabel(title)
+        .accessibilityValue("\(count)개")
+        .accessibilityIdentifier(id)
+    }
+
+    private func updateWallet(_ update: (inout PixelWallet) -> Void) {
+        var next = wallet
+        update(&next)
+        guard next != wallet, let data = try? JSONEncoder().encode(next) else { return }
+        savedWallet = data
+        wallet = next
+    }
+
+    private func selectProduct(_ product: ShopProduct) {
+        guard let walletProduct = WalletProduct(rawValue: product.rawValue) else { return }
+        updateWallet { _ = $0.buy(walletProduct, cost: product.price) }
+    }
+
+    private func showWalletNotice(_ message: String) {
+        walletNotice = message
+        walletNoticeUntil = Date().addingTimeInterval(1.6)
+    }
+
     private func action(_ command: String) {
+        if frame?.versus != nil && versusOutcome != nil && command != "menu" { return }
+        let requestedItem: WalletProduct? = command == "itemSwap" ? .swap : command == "itemBomb" ? .bomb : nil
+        if let requestedItem {
+            let count = requestedItem == .swap ? wallet.swaps : wallet.bombs
+            guard count > 0, acceptsTouch, frame?.challenge == nil, frame?.versus == nil else { return }
+        }
         guard let result = command.withCString({ PTGame($0) }) else {
             if command == "resume" || command == "resumeMix" { refreshContinues() }
+            if requestedItem != nil { showWalletNotice("지금은 사용할 수 없어요.") }
             clock.schedule(after: PTNextTick())
             return
         }
         defer { free(result) }
         let data = Data(bytes: result, count: strlen(result))
         guard let updated = try? decoder.decode(Frame.self, from: data) else { return }
+        let previous = frame
+        let newRun = command == "restart" || command == "start" || command == "startMix"
+            || command == "resume" || command == "resumeMix" || command.hasPrefix("challenge:") || command.hasPrefix("versus:")
         frame = updated
-        if command == "restart" || command == "start" || command == "startMix" {
+        if newRun {
+            stageCoinAward = 0
+            walletNotice = nil
+            bombFlight = nil
             sandTrails = []
             blastBursts = []
+            mascotReaction = nil
+            mascotReactionUntil = .distantPast
         }
+        var visualDelay: TimeInterval = 0
+        var coinGain = 0
+        if let requestedItem, updated.itemUsed == requestedItem.rawValue {
+            updateWallet { _ = $0.use(requestedItem) }
+            if requestedItem == .bomb, let previous, let target = updated.itemBombCenter,
+               target.count == 2, !reduceMotion {
+                visualDelay = 0.32
+                bombFlight = BombFlight(target: target, start: Date(), duration: visualDelay, previous: previous)
+            }
+        }
+        if let run = updated.coinRunID {
+            updateWallet { coinGain = $0.collect(run: run, total: updated.coinsEarned ?? 0, mixed: updated.mixed) }
+        }
+        if coinGain > 0 { showWalletNotice("+\(coinGain) 코인") }
         if let triggered = updated.impact {
-            let time = Date()
+            let time = Date().addingTimeInterval(visualDelay)
             let bursts = triggered.bombs ?? []
             if !bursts.isEmpty {
                 blastBursts = bursts
                 blastStarted = time
-                blastFeedback.impactOccurred()
+                if visualDelay == 0 && hapticsEnabled { blastFeedback.impactOccurred() }
             }
             if let trails = triggered.trails, !trails.isEmpty {
                 sandTrails = trails
                 sandStarted = time.addingTimeInterval(bursts.isEmpty ? 0 : (bursts.map(\.delay).max() ?? 0) + 0.055)
             }
         }
-        clock.schedule(after: PTNextTick())
-        if updated.mixed {
+        clock.schedule(after: bombFlight == nil ? PTNextTick() : -1)
+        if updated.versus != nil {
+            versus.publishLines(updated.lines)
+            versus.publishBoard(updated.cells)
+            if updated.over && !versusLocalLost {
+                versusLocalLost = true
+                finishVersus(versusRemoteLost ? .draw : .loss)
+                versus.reportLoss()
+            }
+        } else if let challenge = updated.challenge {
+            if challenge.won {
+                let progress = ChallengeProgress.markingCleared(challenge.stage, in: challengeProgress)
+                if progress != challengeProgress { challengeProgress = progress }
+                var added = 0
+                updateWallet { added = $0.grantChallenge(stage: challenge.stage) }
+                if added > 0 { stageCoinAward = added }
+            }
+        } else if updated.mixed {
             if updated.score > mixBest { mixBest = updated.score }
         } else if updated.score > classicBest {
             classicBest = updated.score
         }
         let effects = updated.sounds ?? []
-        if updated.feedback == "move" {
-            movementFeedback.pulse()
-        } else if updated.feedback == "drop" {
-            rotationFeedback.impactOccurred(intensity: 0.65)
+        if !newRun, let previous, !updated.over, updated.challenge?.finished != true {
+            if updated.lines > previous.lines || effects.contains("clear") || effects.contains("multi") {
+                mascotReaction = .clear
+                mascotReactionUntil = Date().addingTimeInterval(0.58)
+            } else if mascotReaction != .clear {
+                let placedChallengePiece = (updated.challenge?.remaining ?? 0) < (previous.challenge?.remaining ?? 0)
+                if effects.contains("lock") || placedChallengePiece {
+                    mascotReaction = .placing
+                    mascotReactionUntil = Date().addingTimeInterval(0.27)
+                }
+            }
         }
-        if effects.contains("rotate") {
-            rotationFeedback.impactOccurred()
+        if hapticsEnabled {
+            if updated.feedback == "move" {
+                movementFeedback.pulse()
+            } else if updated.feedback == "drop" {
+                rotationFeedback.impactOccurred(intensity: 0.65)
+            }
+            if effects.contains("rotate") {
+                rotationFeedback.impactOccurred()
+            }
+            if effects.contains("clear") || effects.contains("multi") {
+                clearFeedback.notificationOccurred(.success)
+            } else if effects.contains("lock") || effects.contains("over") {
+                landingFeedback.impactOccurred()
+            }
         }
-        if effects.contains("clear") || effects.contains("multi") {
-            clearFeedback.notificationOccurred(.success)
-        } else if effects.contains("lock") || effects.contains("over") {
-            landingFeedback.impactOccurred()
-        }
-        if soundEnabled { audio.play(effects) }
+        if soundEnabled { audio.play(effects, volume: Float(effectsVolume)) }
     }
 }
 

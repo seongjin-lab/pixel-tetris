@@ -9,6 +9,10 @@ struct MainMenuView: View {
     let onAction: (String) -> Void
     let onSettings: () -> Void
     let onHelp: () -> Void
+    let onChallenge: () -> Void
+    let onVersus: () -> Void
+    let coins: Int
+    let onShop: () -> Void
 
     private let mint = ArcadeSkin.color(0x80ebcf)
     private let secondary = ArcadeSkin.color(0xbeb1cb)
@@ -26,6 +30,8 @@ struct MainMenuView: View {
                 modeCard(number: "02", title: "아케이드", subtitle: "30가지 모양, 폭탄과 모래",
                          best: arcadeBest, saved: hasArcadeSave, tint: ArcadeSkin.amber,
                          start: "startMix", resume: "resumeMix")
+                challengeCard
+                versusCard
                 helpButton
             }
             .frame(maxWidth: 456)
@@ -56,7 +62,26 @@ struct MainMenuView: View {
                     .foregroundStyle(ArcadeSkin.ink.opacity(0.88))
             }
             .accessibilityHidden(true)
-            Spacer()
+            Spacer(minLength: 4)
+            Button(action: onShop) {
+                HStack(spacing: 5) {
+                    CoinTileMark().frame(width: 17, height: 17).accessibilityHidden(true)
+                    Text(coins, format: .number).monospacedDigit()
+                        .foregroundStyle(ArcadeSkin.amber)
+                    Text("상점")
+                        .foregroundStyle(ArcadeSkin.ink)
+                }
+                .font(.system(size: 12, weight: .heavy, design: .monospaced))
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+                .padding(.horizontal, 9)
+                .frame(minHeight: 44)
+                .background { PixelCorner(step: 2).fill(ArcadeSkin.color(0x211730)) }
+                .overlay { PixelCorner(step: 2).strokeBorder(ArcadeSkin.amber.opacity(0.55), lineWidth: 1) }
+            }
+            .buttonStyle(HomePressStyle())
+            .accessibilityLabel("상점, 보유 코인 \(coins)")
+            .accessibilityIdentifier("home-shop")
             Button(action: onSettings) {
                 Image(systemName: "gearshape")
                     .font(.system(size: 18, weight: .semibold))
@@ -87,7 +112,7 @@ struct MainMenuView: View {
                 .font(.system(.headline, design: .monospaced, weight: .heavy))
                 .accessibilityAddTraits(.isHeader)
             Rectangle().fill(line).frame(height: 1).accessibilityHidden(true)
-            Text("01 / 02")
+            Text("01 / 04")
                 .font(.system(size: 10, weight: .semibold, design: .monospaced))
                 .tracking(1)
                 .foregroundStyle(secondary)
@@ -165,6 +190,59 @@ struct MainMenuView: View {
         .buttonStyle(HomePressStyle())
         .accessibilityLabel("\(mode) \(title)")
         .accessibilityIdentifier(command)
+    }
+
+    private var challengeCard: some View {
+        let tint = ArcadeSkin.color(0x9ddaef)
+        return Button(action: onChallenge) {
+            HStack(spacing: 12) {
+                Image(systemName: "flag.checkered")
+                    .font(.system(size: 15, weight: .heavy))
+                    .frame(width: 38, height: 38)
+                    .foregroundStyle(tint)
+                    .background { PixelCorner(step: 2).fill(tint.opacity(0.13)) }
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("챌린지").font(.headline.weight(.heavy))
+                    Text("미리 쌓인 판 · 3개 테마 · 30개 스테이지")
+                        .font(.footnote)
+                        .foregroundStyle(secondary)
+                }
+                Spacer(minLength: 6)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundStyle(tint)
+            }
+            .padding(12)
+            .background { PixelCorner(step: 3).fill(ArcadeSkin.color(0x211c32)) }
+            .overlay { PixelCorner(step: 3).strokeBorder(tint.opacity(0.38), lineWidth: 1).allowsHitTesting(false) }
+        }
+        .buttonStyle(HomePressStyle())
+        .accessibilityIdentifier("home-challenge")
+    }
+
+    private var versusCard: some View {
+        Button(action: onVersus) {
+            HStack(spacing: 12) {
+                Image(systemName: "person.2.fill")
+                    .font(.system(size: 15, weight: .heavy))
+                    .frame(width: 38, height: 38)
+                    .foregroundStyle(mint)
+                    .background { PixelCorner(step: 2).fill(mint.opacity(0.13)) }
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("클래식 1:1").font(.headline.weight(.heavy))
+                    Text("실시간 대전 · 상대에게 철갑 줄 보내기").font(.footnote)
+                        .foregroundStyle(secondary)
+                }
+                Spacer(minLength: 6)
+                Image(systemName: "chevron.right").font(.system(size: 12, weight: .bold))
+                    .foregroundStyle(mint)
+            }
+            .padding(12)
+            .background { PixelCorner(step: 3).fill(ArcadeSkin.color(0x17272c)) }
+            .overlay { PixelCorner(step: 3).strokeBorder(mint.opacity(0.45), lineWidth: 1).allowsHitTesting(false) }
+        }
+        .buttonStyle(HomePressStyle())
+        .accessibilityIdentifier("home-versus")
     }
 
     private var helpButton: some View {
