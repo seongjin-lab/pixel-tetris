@@ -58,7 +58,7 @@ struct HomeModePreview: View {
         .init(x: 9, y: 17, color: 1), .init(x: 9, y: 16, color: 5), .init(x: 8, y: 16, color: 5)
     ]
     private static let challengePile: [Tile] = (0..<10).flatMap { column in
-        let heights = [5, 3, 6, 4, 2, 0, 0, 4, 3, 5]
+        let heights = [5, 3, 6, 4, 0, 0, 0, 4, 3, 5]
         let colors = [1, 0, 5, 1, 0, 0, 0, 5, 1, 0]
         return (0..<heights[column]).map { layer in
             Tile(x: column, y: 18 - layer, color: (layer == 1 && column % 2 == 0) ? 4 : colors[column])

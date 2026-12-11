@@ -1,6 +1,36 @@
 import XCTest
 
 final class ControlsUI: XCTestCase {
+    func testVisualBrickThemeCanBeEnabledAndSwitchedWithoutResettingGame() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages", "(ko)", "-tutorialFinishedV1", "YES"]
+        app.launch()
+        app.buttons["home-settings"].tap()
+        let tone = app.buttons["theme-brick"]
+        XCTAssertTrue(tone.waitForExistence(timeout: 5))
+        tone.tap()
+        app.buttons["settings-close"].tap()
+
+        let resume = app.buttons["resume"]
+        (resume.exists ? resume : app.buttons["start"]).tap()
+        let lcd = app.staticTexts["brick-lcd-case"]
+        XCTAssertTrue(lcd.waitForExistence(timeout: 6))
+        let snapshot = XCTAttachment(screenshot: app.screenshot())
+        snapshot.name = "Brick Game LCD"
+        snapshot.lifetime = .keepAlways
+        add(snapshot)
+        let score = app.descendants(matching: .any)["hud-점수"].firstMatch
+        let before = score.label
+        app.buttons["hud-settings"].tap()
+        app.buttons["theme-standard"].tap()
+        app.buttons["settings-close"].tap()
+        XCTAssertFalse(lcd.exists)
+        XCTAssertEqual(score.label, before)
+        app.buttons["hud-settings"].tap()
+        app.buttons["settings-menu"].tap()
+        XCTAssertTrue(app.buttons["resume"].exists)
+    }
+
     func testFirstLaunchTutorialContinuesSameClassicRun() {
         let app = XCUIApplication()
         app.launchArguments = ["-AppleLanguages", "(ko)"]

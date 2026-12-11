@@ -122,6 +122,7 @@ private struct GameView: View {
     @Environment(\.displayScale) private var displayScale
     @State private var frame: Frame?
     @State private var selectedHomeMode: HomeMode = .classic
+    @AppStorage("brickLCDThemeV1") private var brickLCDSelected = false
     @AppStorage("tutorialFinishedV1") private var tutorialFinished = false
     @State private var didLoadLocalProgress = false
     @State private var tutorialLesson: FirstRunLesson?
@@ -366,6 +367,11 @@ private struct GameView: View {
         }
     }
 
+    private var brickLCDActive: Bool {
+        guard brickLCDSelected, tutorialLesson == nil, let frame else { return false }
+        return frame.challenge == nil && frame.versus == nil
+    }
+
     private var gameplayScreen: some View {
         GeometryReader { geometry in
             let availableWidth = min(510, max(64, geometry.size.width - 18))
@@ -402,7 +408,14 @@ private struct GameView: View {
                                     .foregroundStyle(ArcadeSkin.color(0x81e6cc))
                                     .accessibilityIdentifier("versus-match-active")
                             } else {
-                                gameplayItems
+                                if brickLCDActive {
+                                    Text("BRICK GAME")
+                                        .font(.system(size: 11, weight: .black, design: .monospaced))
+                                        .tracking(1.7).lineLimit(1).minimumScaleFactor(0.65)
+                                        .foregroundStyle(ArcadeSkin.color(0xd4d6b4))
+                                        .accessibilityIdentifier("brick-lcd-case")
+                                }
+                                if !brickLCDActive || frame?.mixed == true { gameplayItems }
                             }
                             Spacer(minLength: 0)
                             if frame?.versus != nil {
@@ -429,6 +442,9 @@ private struct GameView: View {
                                 .opacity(tutorialLesson == nil ? 1 : 0.26)
                                 .allowsHitTesting(false)
                         }
+                        .background {
+                            if brickLCDActive { PixelCorner(step: 3).fill(BrickLCDTheme.panelSurface) }
+                        }
                     touchPad.frame(height: touchPadHeight)
                         .overlay {
                             if tutorialHintVisible, let lesson = tutorialLesson, lesson.needsGesture {
@@ -449,32 +465,43 @@ private struct GameView: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
             .background {
-                rim.fill(ArcadeSkin.color(0x21152c).opacity(0.34))
-                rim.inset(by: 3).strokeBorder(ArcadeSkin.seam.opacity(0.27), lineWidth: 1)
+                if brickLCDActive {
+                    rim.fill(LinearGradient(colors: [BrickLCDTheme.shell, BrickLCDTheme.shellShade],
+                                            startPoint: .topLeading, endPoint: .bottomTrailing))
+                    rim.inset(by: 4).strokeBorder(BrickLCDTheme.shellEdge.opacity(0.54), lineWidth: 1)
+                } else {
+                    rim.fill(ArcadeSkin.color(0x21152c).opacity(0.34))
+                    rim.inset(by: 3).strokeBorder(ArcadeSkin.seam.opacity(0.27), lineWidth: 1)
+                }
             }
             .overlay {
-                rim.strokeBorder(ArcadeSkin.seam, lineWidth: 2)
+                rim.strokeBorder(brickLCDActive ? BrickLCDTheme.seam : ArcadeSkin.seam, lineWidth: 2)
                     .allowsHitTesting(false)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .background {
             GeometryReader { viewport in
-                Image(frame?.challenge?.theme?.artwork ?? (wallet.secretEquipped ? "SecretStation" : "DuskValley"))
-                    .resizable()
-                    .interpolation(.none)
-                    .scaledToFill()
-                    .frame(width: viewport.size.width, height: viewport.size.height)
-                    .clipped()
-                    .overlay {
-                        LinearGradient(stops: [
-                            .init(color: .black.opacity(0.18), location: 0),
-                            .init(color: .black.opacity(0.05), location: 0.40),
-                            .init(color: .black.opacity(0.25), location: 1)
-                        ], startPoint: .top, endPoint: .bottom)
-                        Color.black.opacity(tutorialLesson == nil ? 0 : 0.82)
-                            .animation(reduceMotion ? nil : .easeInOut(duration: 0.32), value: tutorialLesson == nil)
-                    }
+                if brickLCDActive {
+                    Rectangle().fill(LinearGradient(colors: [ArcadeSkin.color(0x383a36), BrickLCDTheme.shellShade],
+                                                    startPoint: .topLeading, endPoint: .bottomTrailing))
+                } else {
+                    Image(frame?.challenge?.theme?.artwork ?? (wallet.secretEquipped ? "SecretStation" : "DuskValley"))
+                        .resizable()
+                        .interpolation(.none)
+                        .scaledToFill()
+                        .frame(width: viewport.size.width, height: viewport.size.height)
+                        .clipped()
+                        .overlay {
+                            LinearGradient(stops: [
+                                .init(color: .black.opacity(0.18), location: 0),
+                                .init(color: .black.opacity(0.05), location: 0.40),
+                                .init(color: .black.opacity(0.25), location: 1)
+                            ], startPoint: .top, endPoint: .bottom)
+                            Color.black.opacity(tutorialLesson == nil ? 0 : 0.82)
+                                .animation(reduceMotion ? nil : .easeInOut(duration: 0.32), value: tutorialLesson == nil)
+                        }
+                }
             }
             .ignoresSafeArea()
             .accessibilityHidden(true)
@@ -576,6 +603,7 @@ private struct GameView: View {
             }
         case .settings:
             popupCard(L10n.game("환경설정"), icon: "gearshape.fill", id: "settings", close: { closeSettings() }) {
+                lcdThemeSetting
                 volumeSetting(L10n.game("배경음"), icon: "music.note", id: "settings-music-volume", value: $musicVolume)
                 volumeSetting(L10n.game("효과음"), icon: "speaker.wave.2.fill", id: "settings-effects-volume",
                               value: Binding(get: { soundEnabled ? effectsVolume : 0 }, set: {
@@ -759,6 +787,34 @@ private struct GameView: View {
         if shouldResume { action("pause") }
     }
 
+    private var lcdThemeSetting: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(L10n.game("화면 테마")).font(.system(size: 13, weight: .semibold)).foregroundStyle(ink)
+            HStack(spacing: 6) {
+                themeOption(L10n.game("기본 화면"), id: "theme-standard", brick: false)
+                themeOption(L10n.game("브릭게임"), id: "theme-brick", brick: true)
+            }
+            Text(L10n.game("클래식·아케이드에 적용")).font(.caption2).foregroundStyle(ink.opacity(0.69))
+        }
+        .padding(8)
+        .background { PixelCorner(step: 2).fill(ArcadeSkin.key.opacity(0.27)) }
+    }
+
+    private func themeOption(_ title: String, id: String, brick: Bool) -> some View {
+        let selected = brickLCDSelected == brick
+        let color = brick ? BrickLCDTheme.screen : accent
+        return Button { brickLCDSelected = brick } label: {
+            Text(title).font(.system(size: 12, weight: .heavy))
+                .lineLimit(1).minimumScaleFactor(0.65)
+                .frame(maxWidth: .infinity, minHeight: 38)
+                .foregroundStyle(selected ? ArcadeSkin.backdrop : ink)
+                .background { PixelCorner(step: 2).fill(selected ? color : well) }
+        }
+        .buttonStyle(PixelButton())
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityIdentifier(id)
+    }
+
     private func volumeSetting(_ title: String, icon: String, id: String, value: Binding<Double>) -> some View {
         VStack(spacing: 3) {
             HStack {
@@ -846,7 +902,7 @@ private struct GameView: View {
         .clipped()
         .overlay {
             Rectangle()
-                .strokeBorder(ArcadeSkin.seam, lineWidth: 1.5)
+                .strokeBorder(brickLCDActive ? BrickLCDTheme.lip : ArcadeSkin.seam, lineWidth: 1.5)
                 .allowsHitTesting(false)
         }
         .accessibilityElement(children: .ignore)
@@ -856,21 +912,28 @@ private struct GameView: View {
 
     private func boardCanvas(_ cell: CGFloat, date: Date) -> some View {
         Canvas { context, size in
-            context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(ArcadeSkin.color(0x131021).opacity(0.78)))
-            var dots = Path()
-            var accents = Path()
-            let dot = max(1, (cell * 0.072 * displayScale).rounded() / displayScale)
-            for row in 0..<20 {
-                for col in 0..<10 {
-                    let x = ((CGFloat(col) + 0.5) * cell * displayScale).rounded() / displayScale
-                    let y = ((CGFloat(row) + 0.5) * cell * displayScale).rounded() / displayScale
-                    let rect = CGRect(x: x-dot/2, y: y-dot/2, width: dot, height: dot)
-                    if col == 4 || col == 5 || row % 5 == 4 { accents.addRect(rect) }
-                    else { dots.addRect(rect) }
+            if brickLCDActive {
+                context.fill(Path(CGRect(origin: .zero, size: size)), with: .linearGradient(
+                    Gradient(colors: [BrickLCDTheme.screen, BrickLCDTheme.screenShade]),
+                    startPoint: .zero, endPoint: CGPoint(x: size.width, y: size.height)))
+                BrickLCDTheme.grid(context, cell: cell, scale: displayScale)
+            } else {
+                context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(ArcadeSkin.color(0x131021).opacity(0.78)))
+                var dots = Path()
+                var accents = Path()
+                let dot = max(1, (cell * 0.072 * displayScale).rounded() / displayScale)
+                for row in 0..<20 {
+                    for col in 0..<10 {
+                        let x = ((CGFloat(col) + 0.5) * cell * displayScale).rounded() / displayScale
+                        let y = ((CGFloat(row) + 0.5) * cell * displayScale).rounded() / displayScale
+                        let rect = CGRect(x: x-dot/2, y: y-dot/2, width: dot, height: dot)
+                        if col == 4 || col == 5 || row % 5 == 4 { accents.addRect(rect) }
+                        else { dots.addRect(rect) }
+                    }
                 }
+                context.fill(dots, with: .color(ArcadeSkin.color(0xbc96ca).opacity(0.18)))
+                context.fill(accents, with: .color(ArcadeSkin.color(0xcfacd9).opacity(0.24)))
             }
-            context.fill(dots, with: .color(ArcadeSkin.color(0xbc96ca).opacity(0.18)))
-            context.fill(accents, with: .color(ArcadeSkin.color(0xcfacd9).opacity(0.24)))
 
             let elapsed = date.timeIntervalSince(blastStarted)
             let progress = max(0, min(1, date.timeIntervalSince(sandStarted) / sandImpactDuration))
@@ -1072,7 +1135,7 @@ private struct GameView: View {
 
             if let current = frame {
                 ZStack {
-                    ShopCompanion(kind: wallet.equipped, mood: mascotMood(current), tint: mascotTint(current))
+                    ShopCompanion(kind: wallet.equipped, mood: mascotMood(current), tint: brickLCDActive ? BrickLCDTheme.ink : mascotTint(current))
                 }
                 .frame(width: 46, height: 58)
                 .padding(.bottom, 4)
@@ -1085,9 +1148,9 @@ private struct GameView: View {
         }
         .padding(6)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .foregroundStyle(ink)
-        .background { panel.fill(ArcadeSkin.well.opacity(0.65)) }
-        .overlay { panel.strokeBorder(ArcadeSkin.seam.opacity(0.55), lineWidth: 1).allowsHitTesting(false) }
+        .foregroundStyle(brickLCDActive ? BrickLCDTheme.ink : ink)
+        .background { panel.fill(brickLCDActive ? BrickLCDTheme.screen : ArcadeSkin.well.opacity(0.65)) }
+        .overlay { panel.strokeBorder(brickLCDActive ? BrickLCDTheme.lip : ArcadeSkin.seam.opacity(0.55), lineWidth: 1).allowsHitTesting(false) }
     }
 
     private func versusHud(_ match: VersusFrame, lines: Int) -> some View {
@@ -1147,9 +1210,9 @@ private struct GameView: View {
         VStack(alignment: .leading, spacing: 3) {
             Text(L10n.game("점수"))
                 .font(.system(size: 11, weight: .semibold, design: .monospaced))
-                .foregroundStyle(ink.opacity(0.8))
-            PixelNumber(value: score, color: ArcadeSkin.color(0xb8f5e8), height: 26)
-                .accessibilityHidden(true)
+                .foregroundStyle(brickLCDActive ? BrickLCDTheme.ink : ink.opacity(0.8))
+            if brickLCDActive { BrickLCDDigits(value: score, height: 24) }
+            else { PixelNumber(value: score, color: ArcadeSkin.color(0xb8f5e8), height: 26).accessibilityHidden(true) }
         }
         .padding(.horizontal, 5)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -1163,7 +1226,7 @@ private struct GameView: View {
         let isMax = current.levelMax
         let remaining = max(0, current.levelGoal - current.levelProgress)
         let fraction = min(1, max(0, CGFloat(current.levelProgress) / CGFloat(max(1, current.levelGoal))))
-        let tint = isMax ? gold : accent
+        let tint = brickLCDActive ? BrickLCDTheme.ink : (isMax ? gold : accent)
         return VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 3) {
                 if isMax {
@@ -1172,9 +1235,11 @@ private struct GameView: View {
                     Text(L10n.game("레벨")).font(.system(size: 10, weight: .semibold))
                 }
                 Spacer(minLength: 0)
-                PixelNumber(value: current.level, color: tint, height: 12, alignment: .trailing)
-                    .frame(width: 18)
-                    .accessibilityHidden(true)
+                if brickLCDActive { BrickLCDDigits(value: current.level, height: 12).frame(width: 18) }
+                else {
+                    PixelNumber(value: current.level, color: tint, height: 12, alignment: .trailing)
+                        .frame(width: 18).accessibilityHidden(true)
+                }
                 if isMax {
                     Text("MAX")
                         .font(.system(size: 8, weight: .heavy, design: .monospaced))
@@ -1183,7 +1248,7 @@ private struct GameView: View {
             }
             GeometryReader { proxy in
                 ZStack(alignment: .leading) {
-                    Rectangle().fill(well)
+                    Rectangle().fill(brickLCDActive ? BrickLCDTheme.lip.opacity(0.22) : well)
                     Rectangle().fill(tint)
                         .frame(width: (proxy.size.width * fraction).rounded(.down))
                 }
@@ -1192,7 +1257,7 @@ private struct GameView: View {
             if !isMax {
                 Text(L10n.game("다음까지 %lld줄", Int64(remaining)))
                     .font(.system(size: 9, weight: .semibold, design: .monospaced))
-                    .foregroundStyle(ink.opacity(0.75))
+                    .foregroundStyle(brickLCDActive ? BrickLCDTheme.ink : ink.opacity(0.75))
             }
         }
         .lineLimit(1).minimumScaleFactor(0.65)
@@ -1231,8 +1296,8 @@ private struct GameView: View {
         }
         .frame(maxWidth: .infinity)
         .frame(height: 56)
-        .background { PixelCorner(step: 2).fill(well) }
-        .overlay { PixelCorner(step: 2).strokeBorder(frameColor, lineWidth: 1) }
+        .background { PixelCorner(step: 2).fill(brickLCDActive ? BrickLCDTheme.screenShade.opacity(0.45) : well) }
+        .overlay { PixelCorner(step: 2).strokeBorder(brickLCDActive ? BrickLCDTheme.lip : frameColor, lineWidth: 1) }
         .accessibilityLabel(ArcadeTile.name(frame?.nextPower).map { L10n.game("다음 블록: %@", $0) } ?? L10n.game("다음 블록"))
     }
 
@@ -1320,6 +1385,11 @@ private struct GameView: View {
     }
 
     private func tile(_ context: GraphicsContext, _ rect: CGRect, _ id: Int) {
+        if brickLCDActive {
+            guard id > 0 else { return }
+            BrickLCDTheme.tile(context, in: rect, id: id, scale: displayScale)
+            return
+        }
         if let theme = frame?.challenge?.theme,
            ChallengeBlockSkin.draw(context, in: rect, tile: id, theme: theme.id, scale: displayScale) {
             return
