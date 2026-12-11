@@ -11,6 +11,12 @@ enum BrickLCDTheme {
     static let ink = ArcadeSkin.color(0x273324)
     static let inactive = ArcadeSkin.color(0x657143)
     static let lip = ArcadeSkin.color(0x505b3b)
+    static let chromeBack = ArcadeSkin.color(0x1b2019)
+    static let chromePanel = ArcadeSkin.color(0x2c3429)
+    static let chromeKey = ArcadeSkin.color(0x424d3b)
+    static let chromeEdge = ArcadeSkin.color(0x7a8967)
+    static let chromeText = ArcadeSkin.color(0xecf0db)
+    static let chromeAccent = ArcadeSkin.color(0xc5d298)
 
     static var panelSurface: LinearGradient {
         LinearGradient(colors: [screen, ArcadeSkin.color(0xaeb67b), screenShade],

@@ -31,6 +31,7 @@ targets:
       - BoardSwipe.swift
       - PixelGamepad.swift
       - BoardTouchSurface.swift
+      - BlockEntryMotion.swift
       - GameFeedback.swift
       - ArcadeSkin.swift
       - BrickLCDTheme.swift
@@ -57,7 +58,7 @@ targets:
         # Reassess this setting if the app adds encryption or third-party networking.
         INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
         INFOPLIST_FILE: PixelTetrisInfo.plist
-        CURRENT_PROJECT_VERSION: "107"
+        CURRENT_PROJECT_VERSION: "111"
         MARKETING_VERSION: "0.4.2"
         SWIFT_OBJC_BRIDGING_HEADER: "$(SRCROOT)/Bridge.h"
         OTHER_LDFLAGS:

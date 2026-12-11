@@ -29,8 +29,10 @@ final class ControlsUI: XCTestCase {
 
         let resume = app.buttons["resume"]
         (resume.exists ? resume : app.buttons["start"]).tap()
-        let lcd = app.staticTexts["brick-lcd-case"]
-        XCTAssertTrue(lcd.waitForExistence(timeout: 6))
+        let board = app.descendants(matching: .any)["arcade-board"].firstMatch
+        XCTAssertTrue(board.waitForExistence(timeout: 6))
+        XCTAssertFalse(app.staticTexts["brick-lcd-case"].exists, "Brick Game must not show an English title in the toolbar")
+        XCTAssertFalse(app.staticTexts["BRICK GAME"].exists)
         let snapshot = XCTAttachment(screenshot: app.screenshot())
         snapshot.name = "Brick Game LCD"
         snapshot.lifetime = .keepAlways
@@ -40,7 +42,6 @@ final class ControlsUI: XCTestCase {
         app.buttons["hud-settings"].tap()
         app.buttons["theme-standard"].tap()
         app.buttons["settings-close"].tap()
-        XCTAssertFalse(lcd.exists)
         XCTAssertEqual(score.label, before)
         app.buttons["hud-settings"].tap()
         app.buttons["settings-menu"].tap()
@@ -204,6 +205,94 @@ final class ControlsUI: XCTestCase {
         }
     }
 
+
+    func testBrickGameTopOutKeepsFinalBoardBehindPopup() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages", "(ko)", "-tutorialFinishedV1", "YES",
+                               "-lastPlayedHomeModeV1", "classic", "-brickLCDThemeV1", "YES"]
+        app.launch()
+        let start = app.buttons["start"]
+        let resume = app.buttons["resume"]
+        XCTAssertTrue(start.waitForExistence(timeout: 6))
+        (resume.exists ? resume : start).tap()
+        let pad = app.descendants(matching: .any)["arcade-touch-pad"].firstMatch
+        XCTAssertTrue(pad.waitForExistence(timeout: 5))
+        let padFrame = pad.frame
+        let appFrame = app.frame
+        let point = app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0))
+            .withOffset(CGVector(dx: padFrame.midX - appFrame.minX, dy: padFrame.minY - appFrame.minY + 10))
+        let end = app.buttons["game-over-menu"]
+        for _ in 0..<25 {
+            if end.exists { break }
+            point.press(forDuration: 0.01, thenDragTo: point.withOffset(CGVector(dx: 0, dy: 68)),
+                        withVelocity: .fast, thenHoldForDuration: 0)
+            RunLoop.current.run(until: Date().addingTimeInterval(0.22))
+        }
+        XCTAssertTrue(end.waitForExistence(timeout: 5))
+        let popup = app.descendants(matching: .any)["game-over-popup"].firstMatch
+        XCTAssertTrue(popup.exists)
+        let popupImage = popup.screenshot().image
+        if let cg = popupImage.cgImage {
+            var pixels = [UInt8](repeating: 0, count: 32 * 32 * 4)
+            let purple = pixels.withUnsafeMutableBytes { bytes -> Int in
+                guard let ctx = CGContext(data: bytes.baseAddress, width: 32, height: 32,
+                                          bitsPerComponent: 8, bytesPerRow: 128,
+                                          space: CGColorSpaceCreateDeviceRGB(),
+                                          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return -1 }
+                ctx.draw(cg, in: CGRect(x: 0, y: 0, width: 32, height: 32))
+                return stride(from: 0, to: bytes.count, by: 4).filter {
+                    let r = Int(bytes[$0]), g = Int(bytes[$0+1]), b = Int(bytes[$0+2])
+                    return r > g + 9 && b > r + 4 && b > g + 12
+                }.count
+            }
+            XCTAssertGreaterThanOrEqual(purple, 0)
+            XCTAssertLessThan(purple, 60, "Brick Game panels must not use the standard purple palette")
+        } else {
+            XCTFail("Could not sample the game-over popup")
+        }
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "Brick Game top-out piece behind results"
+        shot.lifetime = .keepAlways
+        add(shot)
+        end.tap()
+    }
+
+    func testGameTouchAreaShowsBackgroundWithoutInstructionInk() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages", "(ko)", "-tutorialFinishedV1", "YES",
+                               "-lastPlayedHomeModeV1", "classic", "-brickLCDThemeV1", "NO"]
+        app.launch()
+        let start = app.buttons["start"]
+        XCTAssertTrue(start.waitForExistence(timeout: 6))
+        let resume = app.buttons["resume"]
+        (resume.exists ? resume : start).tap()
+        let pad = app.descendants(matching: .any)["arcade-touch-pad"].firstMatch
+        XCTAssertTrue(pad.waitForExistence(timeout: 5))
+        let board = app.descendants(matching: .any)["arcade-board"].firstMatch
+        XCTAssertGreaterThan(pad.frame.height, 100)
+        XCTAssertGreaterThanOrEqual(pad.frame.minY, board.frame.maxY)
+
+        let image = try XCTUnwrap(pad.screenshot().image.cgImage)
+        let crop = try XCTUnwrap(image.cropping(to: CGRect(x: image.width / 6, y: image.height / 4,
+                                                         width: image.width * 2 / 3, height: image.height / 2)))
+        var rgba = [UInt8](repeating: 0, count: crop.width * crop.height * 4)
+        let inkPixels = try rgba.withUnsafeMutableBytes { bytes -> Int in
+            let context = try XCTUnwrap(CGContext(data: bytes.baseAddress, width: crop.width, height: crop.height,
+                                                 bitsPerComponent: 8, bytesPerRow: 4 * crop.width,
+                                                 space: CGColorSpaceCreateDeviceRGB(),
+                                                 bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+            context.draw(crop, in: CGRect(x: 0, y: 0, width: crop.width, height: crop.height))
+            return stride(from: 0, to: bytes.count, by: 4).filter {
+                min(bytes[$0], bytes[$0 + 1], bytes[$0 + 2]) > 150
+            }.count
+        }
+        XCTAssertLessThan(inkPixels, 180, "The touch area should not show the pale instruction lettering")
+
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "Touch area with artwork only"
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
 
     func testHomeRestoresLastPlayedModeNotLastBrowsedCard() {
         let app = XCUIApplication()

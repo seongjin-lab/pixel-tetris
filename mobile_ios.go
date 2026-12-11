@@ -42,6 +42,8 @@ type mobileFrame struct {
 	Mixed       bool   `json:"mixed"`
 
 	Cells          [boardHeight * boardWidth]int `json:"cells"`
+	EndingBlocks   []endingBlock                 `json:"endingBlocks,omitempty"`
+	ActiveCells    []int                         `json:"activeCells,omitempty"`
 	NextPower      int                           `json:"nextPower,omitempty"`
 	NextTiles      []int                         `json:"nextTiles"`
 	Next           []int                         `json:"next"`
@@ -334,7 +336,8 @@ func (g *game) mobileFrame(sounds []string, now time.Time) mobileFrame {
 	frame := mobileFrame{
 		LevelProgress: progress, LevelGoal: goal, LevelMax: g.level() >= maxLevel,
 		Mixed: g.mode == mixMode, Score: g.lines, Lines: g.lines, Level: g.level(), Paused: g.paused, Over: g.over,
-		Versus: g.versus, Challenge: g.challenge.frame(g.lines), Next: []int{g.next}, NextPower: g.nextPower.resolved(g.next).Kind, Sounds: sounds,
+		EndingBlocks: g.endingBlocks(),
+		Versus:       g.versus, Challenge: g.challenge.frame(g.lines), Next: []int{g.next}, NextPower: g.nextPower.resolved(g.next).Kind, Sounds: sounds,
 	}
 	if g.economy != nil {
 		frame.CoinsEarned, frame.CoinRunID = g.economy.Earned, g.economy.ID
@@ -396,9 +399,11 @@ func (g *game) mobileFrame(sounds []string, now time.Time) mobileFrame {
 				drop.Cells = append(drop.Cells, [2]int{x, y})
 				drop.Tiles = append(drop.Tiles, id)
 			} else if y >= 0 {
-				frame.Cells[y*boardWidth+x] = id
+				index := y*boardWidth + x
+				frame.Cells[index] = id
+				frame.ActiveCells = append(frame.ActiveCells, index)
 				if tagged {
-					frame.CoinCells = append(frame.CoinCells, y*boardWidth+x)
+					frame.CoinCells = append(frame.CoinCells, index)
 				}
 			}
 		}

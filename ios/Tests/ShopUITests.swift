@@ -52,7 +52,7 @@ final class ShopUI: XCTestCase {
         XCTAssertFalse(app.buttons["gameplay-item-swap"].exists)
         XCTAssertFalse(app.buttons["gameplay-item-bomb"].exists)
         let classicLevel = app.descendants(matching: .any)["hud-level"].firstMatch
-        XCTAssertTrue(classicLevel.label.contains("다음 레벨까지 10줄"))
+        XCTAssertFalse(classicLevel.label.contains("다음 레벨까지"))
         app.terminate()
         app.launch()
         app.buttons["home-mode-arcade"].tap()

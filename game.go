@@ -296,6 +296,7 @@ type game struct {
 	impact              *arcadeImpact
 	paused              bool
 	over                bool
+	endedAtTop          bool // display only; never part of a saved run
 	clearing            [boardHeight]bool
 	clearCount          int
 	clearFrame          int
@@ -394,6 +395,7 @@ func (g *game) spawn() {
 		g.queueNext()
 	}
 	g.over = !g.fits(g.current)
+	g.endedAtTop = g.over
 	if !g.over {
 		g.tagActiveCoin()
 	}
@@ -690,6 +692,7 @@ func (g *game) lock(now time.Time) {
 	for _, cell := range g.current.points() {
 		if g.current.origin.y+cell.y < 0 {
 			g.over = true
+			g.endedAtTop = true
 			if g.challenge != nil {
 				g.challenge.lost = true
 			}
