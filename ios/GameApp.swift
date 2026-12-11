@@ -168,7 +168,7 @@ private struct GameView: View {
     @State private var selectedHomeMode = HomeMode.lastPlayed
     @AppStorage("brickLCDThemeV1") private var legacyBrickSelected = false
     @AppStorage("profileLinesV1") private var profileLines = 0
-    @AppStorage("profileGamesV1") private var profileGames = 0
+    @AppStorage("homePreviewPlaybackV1") private var homePreviewPlayback = true
     @State private var showingProfile = false
     private var brickLCDSelected: Bool { wallet.brickEquipped }
     @AppStorage("tutorialFinishedV1") private var tutorialFinished = false
@@ -197,6 +197,8 @@ private struct GameView: View {
     @StateObject private var clock = GameClock()
     @StateObject private var audio = GameAudio()
     @StateObject private var versus = PixelVersusSession()
+    @AppStorage("versusAccountRecordsV1") private var savedVersusRecords = Data()
+    @State private var recordMatch: (playerID: String, matchID: UUID)?
     @State private var showingVersus = false
     @State private var versusOutcome: VersusOutcome?
     @State private var versusLocalLost = false
@@ -273,12 +275,18 @@ private struct GameView: View {
                 PixelShopView(wallet: wallet, onSelect: selectProduct, onClose: { showingShop = false })
             } else if frame == nil && showingProfile {
                 ProfileView(wallet: wallet, classicBest: classicBest, arcadeBest: mixBest,
-                            progress: challengeProgress, lines: profileLines, games: profileGames,
+                            progress: challengeProgress, lines: profileLines,
+                            gameCenterName: versus.gameCenterName,
+                            gameCenterBusy: versus.profileSigningIn,
+                            gameCenterMessage: versus.profileSignInMessage,
+                            versusRecord: displayedVersusRecord,
+                            onGameCenter: versus.signInForProfile,
                             chapterThemeID: equippedChapterTheme?.id,
                             onTheme: { theme in chapterThemeID = -1; updateWallet { $0.selectTheme(theme) } },
                             onChapterTheme: equipChapterTheme,
                             onEquip: { guard let item = WalletProduct(rawValue: $0.rawValue), wallet.owns(item) else { return }; selectProduct($0) },
                             onClose: { showingProfile = false })
+                    .onAppear { versus.refreshGameCenterProfile() }
             } else if frame == nil && showingChallenges {
                 ChallengeSelectView(themeID: $challengeThemeID, progress: challengeProgress,
                                     onExit: { showingChallenges = false; challengeThemeID = nil },
@@ -286,7 +294,7 @@ private struct GameView: View {
             } else if frame == nil && didLoadLocalProgress && !tutorialFinished {
                 FirstRunTutorialView(start: { startTutorial() }, skip: skipTutorialWelcome)
             } else if frame == nil {
-                MainMenuView(selectedMode: $selectedHomeMode, previewEnabled: activePopup == nil,
+                MainMenuView(selectedMode: $selectedHomeMode, previewEnabled: homePreviewPlayback && activePopup == nil,
                              classicBest: classicBest, arcadeBest: mixBest,
                              hasClassicSave: hasSavedGame, hasArcadeSave: hasSavedMix,
                              onAction: mainMenuAction, onSettings: openSettings,
@@ -422,6 +430,7 @@ private struct GameView: View {
             audio.setMusic(nil, running: false, volume: 0)
         }
         .onChange(of: scenePhase) { _, phase in
+            if phase == .active { versus.refreshGameCenterProfile() }
             if frame?.versus != nil {
                 if phase == .background && versusOutcome == nil { forfeitVersus() }
                 return
@@ -703,6 +712,15 @@ private struct GameView: View {
                 .frame(minHeight: 44)
                 .background { PixelCorner(step: 2).fill(chromeKey.opacity(0.30)) }
                 .accessibilityIdentifier("settings-haptics")
+                Toggle(isOn: $homePreviewPlayback) {
+                    Label(L10n.content("메인 미리보기 재생"), systemImage: "play.rectangle")
+                        .font(.system(size: 14, weight: .semibold))
+                }
+                .tint(chromeAccent)
+                .padding(.horizontal, 9)
+                .frame(minHeight: 44)
+                .background { PixelCorner(step: 2).fill(chromeKey.opacity(0.30)) }
+                .accessibilityIdentifier("settings-home-preview")
                 if frame != nil {
                     settingsRow(L10n.game("다시 시작"), icon: "arrow.counterclockwise", id: "settings-restart") {
                         restartCurrent()
@@ -1150,6 +1168,8 @@ private struct GameView: View {
             versusOutcome = nil
             versusLocalLost = false
             versusRemoteLost = false
+            versus.refreshGameCenterProfile()
+            recordMatch = versus.gameCenterPlayerID.map { ($0, UUID()) }
             action("versus:\(seed)")
         case .attack(let count):
             guard frame?.versus != nil, versusOutcome == nil, count > 0 else { return }
@@ -1168,7 +1188,25 @@ private struct GameView: View {
         }
     }
 
+    private var displayedVersusRecord: VersusProfileStats? {
+        guard let player = versus.gameCenterPlayerID else { return nil }
+        return (try? decoder.decode([String: VersusProfileStats].self, from: savedVersusRecords))?[player] ?? VersusProfileStats()
+    }
+
     private func finishVersus(_ outcome: VersusOutcome) {
+        if let match = recordMatch {
+            let result: VersusProfileStats.Result? = switch outcome {
+            case .win, .opponentForfeitWin: .win
+            case .loss, .forfeit: .loss
+            case .draw: .draw
+            case .disconnected: nil
+            }
+            if let result {
+                var records = (try? decoder.decode([String: VersusProfileStats].self, from: savedVersusRecords)) ?? [:]
+                records[match.playerID, default: VersusProfileStats()].record(result, for: match.matchID)
+                if let data = try? JSONEncoder().encode(records) { savedVersusRecords = data }
+            }
+        }
         versusOutcome = outcome
         requestedPopup = nil
         clock.schedule(after: -1)
@@ -1645,7 +1683,6 @@ private struct GameView: View {
            previous.challenge == nil, previous.versus == nil, !previous.over {
             let cleared = max(0, updated.lines - previous.lines)
             if cleared > 0 { profileLines += cleared }
-            if updated.over { profileGames += 1 }
         }
         var visualDelay: TimeInterval = 0
         var coinGain = 0

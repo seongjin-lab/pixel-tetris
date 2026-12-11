@@ -129,3 +129,16 @@
 "%@ 테마" = "%@ theme";
 "%@ 테마 해금" = "%@ theme unlocked";
 "10단계 완료 보상: %@ 테마" = "Clear all 10 stages to unlock the %@ theme";
+
+"메인 미리보기 재생" = "Play menu previews";
+"1:1 전적" = "1v1 record";
+"연결됨" = "Connected";
+"연결 안 됨" = "Not connected";
+"연결 중…" = "Connecting…";
+"Game Center 로그인" = "Sign in to Game Center";
+"승리" = "Wins";
+"패배" = "Losses";
+"무승부" = "Draws";
+"누적 줄은 클래식·아케이드에서 기록해요." = "Line totals count Classic and Arcade play.";
+"전적은 이 iPhone에서 이번 업데이트부터 기록돼요." = "Records are kept on this iPhone from this update onward.";
+"Game Center에 연결하면 이 iPhone의 전적을 볼 수 있어요." = "Sign in to Game Center to view your record on this iPhone.";

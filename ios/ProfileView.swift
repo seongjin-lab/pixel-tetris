@@ -7,7 +7,11 @@ struct ProfileView: View {
     let arcadeBest: Int
     let progress: Int
     let lines: Int
-    let games: Int
+    let gameCenterName: String?
+    let gameCenterBusy: Bool
+    let gameCenterMessage: String
+    let versusRecord: VersusProfileStats?
+    let onGameCenter: () -> Void
     let chapterThemeID: Int?
     let onTheme: (WalletProduct?) -> Void
     let onChapterTheme: (Int) -> Void
@@ -50,6 +54,8 @@ struct ProfileView: View {
                     section(L10n.content("게임 통계")) {
                         stats
                     }
+                    section("Game Center") { gameCenterCard }
+                    section(L10n.content("1:1 전적")) { multiplayerStats }
                     section(L10n.content("화면 테마")) {
                         option(L10n.game("기본 화면"), icon: "rectangle.on.rectangle", tint: teal,
                                selected: !wallet.brickEquipped && chapterThemeID == nil, id: "standard") { onTheme(nil) }
@@ -92,6 +98,51 @@ struct ProfileView: View {
         }
     }
 
+    private var gameCenterCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if let gameCenterName {
+                Label(gameCenterName, systemImage: "checkmark.circle.fill")
+                    .font(.subheadline.weight(.semibold)).foregroundStyle(teal)
+                Text(L10n.content("연결됨")).font(.caption).foregroundStyle(ArcadeSkin.ink.opacity(0.70))
+            } else {
+                Text(L10n.content("연결 안 됨")).font(.caption).foregroundStyle(ArcadeSkin.ink.opacity(0.70))
+                Button(action: onGameCenter) {
+                    Label(L10n.content(gameCenterBusy ? "연결 중…" : "Game Center 로그인"),
+                          systemImage: "person.crop.circle.badge.plus")
+                        .font(.subheadline.weight(.semibold))
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .foregroundStyle(ArcadeSkin.backdrop)
+                        .background(PixelCorner(step: 2).fill(teal.opacity(gameCenterBusy ? 0.55 : 1)))
+                }
+                .buttonStyle(PixelButton())
+                .disabled(gameCenterBusy)
+                .accessibilityIdentifier("profile-game-center-connect")
+                if !gameCenterMessage.isEmpty { Text(gameCenterMessage).font(.caption) }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12)
+        .background(PixelCorner(step: 3).fill(ArcadeSkin.cabinet))
+    }
+
+    private var multiplayerStats: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if let versusRecord {
+                stat(L10n.content("승리"), versusRecord.wins.formatted(), tint: teal)
+                stat(L10n.content("패배"), versusRecord.losses.formatted(), tint: ArcadeSkin.color(0xff897d))
+                stat(L10n.content("무승부"), versusRecord.draws.formatted(), tint: ArcadeSkin.lilac)
+                Text(L10n.content("전적은 이 iPhone에서 이번 업데이트부터 기록돼요."))
+                    .font(.caption).foregroundStyle(ArcadeSkin.ink.opacity(0.72))
+            } else {
+                Text(L10n.content("Game Center에 연결하면 이 iPhone의 전적을 볼 수 있어요."))
+                    .font(.caption).foregroundStyle(ArcadeSkin.ink.opacity(0.72))
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12)
+        .background(PixelCorner(step: 3).fill(ArcadeSkin.cabinet))
+    }
+
     private var stats: some View {
         VStack(alignment: .leading, spacing: 8) {
             stat(L10n.content("클래식 최고 기록"), classicBest.formatted(), tint: HomeMode.classic.accent)
@@ -99,8 +150,7 @@ struct ProfileView: View {
             stat(L10n.content("챌린지 클리어"), "\(cleared) / \(chapters * 10)", tint: HomeMode.challenge.accent)
             Divider().overlay(teal.opacity(0.2))
             stat(L10n.content("누적 삭제 줄"), lines.formatted(), tint: teal)
-            stat(L10n.content("종료한 게임"), games.formatted(), tint: teal)
-            Text(L10n.content("누적 줄과 종료 횟수는 이 업데이트부터 클래식·아케이드에서 기록해요."))
+            Text(L10n.content("누적 줄은 클래식·아케이드에서 기록해요."))
                 .font(.caption).foregroundStyle(ArcadeSkin.ink.opacity(0.72))
         }
         .padding(12)

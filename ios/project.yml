@@ -25,6 +25,7 @@ targets:
       - ChallengeBlockSkin.swift
       - VersusView.swift
       - PixelVersusSession.swift
+      - VersusProfileStats.swift
       - PixelWallet.swift
       - StoreView.swift
       - ProfileView.swift
@@ -59,7 +60,7 @@ targets:
         # Reassess this setting if the app adds encryption or third-party networking.
         INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
         INFOPLIST_FILE: PixelTetrisInfo.plist
-        CURRENT_PROJECT_VERSION: "115"
+        CURRENT_PROJECT_VERSION: "116"
         MARKETING_VERSION: "0.4.2"
         SWIFT_OBJC_BRIDGING_HEADER: "$(SRCROOT)/Bridge.h"
         OTHER_LDFLAGS:

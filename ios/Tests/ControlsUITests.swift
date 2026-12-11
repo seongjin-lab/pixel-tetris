@@ -51,6 +51,7 @@ final class ControlsUI: XCTestCase {
         XCTAssertTrue(shop.waitForExistence(timeout: 4))
         app.buttons["home-profile"].tap()
         let harbor = app.buttons["profile-equip-chapter-0"]
+        for _ in 0..<3 where !harbor.isHittable { app.scrollViews.firstMatch.swipeUp() }
         XCTAssertTrue(harbor.waitForExistence(timeout: 4))
         XCTAssertTrue(app.buttons["profile-equip-chapter-2"].exists)
         XCTAssertFalse(app.buttons["profile-equip-chapter-1"].exists)
@@ -94,6 +95,7 @@ final class ControlsUI: XCTestCase {
         XCTAssertTrue(close.waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["게임 통계"].exists)
         let brickOwned = app.buttons["profile-equip-brickTheme"]
+        for _ in 0..<3 where !brickOwned.isHittable { app.scrollViews.firstMatch.swipeUp() }
         XCTAssertTrue(brickOwned.exists)
         XCTAssertTrue(brickOwned.isSelected)
         app.buttons["profile-equip-standard"].tap()
@@ -422,6 +424,65 @@ final class ControlsUI: XCTestCase {
         screenshot.name = "Classic carousel"
         screenshot.lifetime = .keepAlways
         add(screenshot)
+    }
+
+    func testProfileShowsGameCenterAndNoFinishedGameCount() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages", "(ko)", "-tutorialFinishedV1", "YES", "-lastPlayedHomeModeV1", "classic"]
+        app.launch()
+        XCTAssertTrue(app.buttons["home-profile"].waitForExistence(timeout: 7))
+        app.buttons["home-profile"].tap()
+        XCTAssertTrue(app.staticTexts["Game Center"].exists)
+        XCTAssertTrue(app.staticTexts["1:1 전적"].exists)
+        XCTAssertFalse(app.staticTexts["종료한 게임"].exists)
+        if app.staticTexts["연결 안 됨"].exists {
+            XCTAssertTrue(app.buttons["profile-game-center-connect"].exists)
+        } else {
+            XCTAssertTrue(app.staticTexts["연결됨"].exists)
+        }
+    }
+
+    func testHomePreviewCanBeOffAndStaysOffAfterRelaunch() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages", "(ko)", "-tutorialFinishedV1", "YES", "-lastPlayedHomeModeV1", "classic"]
+        app.launch()
+        let settings = app.buttons["home-settings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 7))
+        func sample() throws -> Data {
+            let bitmap = try XCTUnwrap(app.screenshot().image.cgImage)
+            let rect = CGRect(x: bitmap.width / 9, y: bitmap.height * 28 / 100, width: bitmap.width * 7 / 9, height: bitmap.height * 58 / 100)
+            let slice = try XCTUnwrap(bitmap.cropping(to: rect))
+            return try XCTUnwrap(UIImage(cgImage: slice).pngData())
+        }
+        settings.tap()
+        let toggle = app.switches["settings-home-preview"]
+        XCTAssertTrue(toggle.waitForExistence(timeout: 5), "Preview playback must have its own settings switch")
+        guard toggle.exists else { return }
+        func tapSwitch() {
+            let x = max(0.50, 1 - 24 / max(1, toggle.frame.width))
+            toggle.coordinate(withNormalizedOffset: CGVector(dx: x, dy: 0.5)).tap()
+        }
+        if toggle.value as? String == "1" { tapSwitch() }
+        XCTAssertEqual(toggle.value as? String, "0")
+        app.buttons["settings-close"].tap()
+        for mode in ["classic", "arcade", "challenge", "versus"] {
+            app.buttons["home-mode-" + mode].tap()
+            RunLoop.current.run(until: Date().addingTimeInterval(0.35))
+            let first = try sample()
+            RunLoop.current.run(until: Date().addingTimeInterval(0.65))
+            XCTAssertEqual(first, try sample(), mode + " thumbnail must stay still")
+        }
+        app.terminate()
+        app.launch()
+        settings.tap()
+        XCTAssertEqual(toggle.value as? String, "0")
+        tapSwitch()
+        XCTAssertEqual(toggle.value as? String, "1")
+        app.buttons["settings-close"].tap()
+        app.buttons["home-mode-classic"].tap()
+        let moving = try sample()
+        RunLoop.current.run(until: Date().addingTimeInterval(1.1))
+        XCTAssertNotEqual(moving, try sample(), "Playback must resume when enabled")
     }
 
     func testHomeBestRecordsUseReadableSizing() {

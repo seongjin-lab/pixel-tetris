@@ -150,6 +150,20 @@ final class PixelVersusSession: NSObject, ObservableObject {
     @Published private(set) var opponentLines = 0
     @Published private(set) var isSearching = false
 
+    @Published private(set) var gameCenterName: String?
+    @Published private(set) var gameCenterPlayerID: String?
+    @Published private(set) var profileSigningIn = false
+    @Published private(set) var profileSignInMessage = ""
+
+    func refreshGameCenterProfile() {
+        let player = GKLocalPlayer.local
+        gameCenterName = player.isAuthenticated ? player.displayName : nil
+        gameCenterPlayerID = player.isAuthenticated && !player.gamePlayerID.isEmpty ? player.gamePlayerID : nil
+    }
+
+    func signInForProfile() { beginAuthentication(forMatch: false) }
+    func findMatch() { beginAuthentication(forMatch: true) }
+
     var onEvent: ((PixelVersusEvent) -> Void)?
 
     private enum Phase { case idle, authenticating, matchmaking, connecting, playing, finished }
@@ -168,32 +182,34 @@ final class PixelVersusSession: NSObject, ObservableObject {
     private var boardSeq: UInt32 = 0
     private var lastBoardTime: TimeInterval = -.infinity
 
-    func findMatch() {
+    private func beginAuthentication(forMatch: Bool) {
         guard phase == .idle || phase == .finished else { return }
-        reset(status: L10n.game("Game Center에 연결하는 중…"))
+        reset(status: forMatch ? L10n.game("Game Center에 연결하는 중…") : "")
+        profileSignInMessage = ""
         phase = .authenticating
-        isSearching = true
+        isSearching = forMatch
+        profileSigningIn = !forMatch
         let attempt = generation
         let player = GKLocalPlayer.local
         if player.isAuthenticated {
-            presentMatcher()
+            dismissAuthenticationAndContinue(forMatch: forMatch)
             return
         }
         player.authenticateHandler = { [weak self] controller, error in
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.generation == attempt, self.phase == .authenticating else { return }
                 if GKLocalPlayer.local.isAuthenticated {
-                    self.dismissAuthenticationAndPresent()
+                    self.dismissAuthenticationAndContinue(forMatch: forMatch)
                 } else if let controller {
                     guard self.authController !== controller else { return }
                     guard let presenter = Self.topController() else {
-                        self.reset(status: L10n.game("Game Center 로그인 창을 열지 못했어요."))
+                        self.finishAuthenticationFailure(L10n.game("Game Center 로그인 창을 열지 못했어요."), forMatch: forMatch)
                         return
                     }
                     self.authController = controller
                     presenter.present(controller, animated: true)
-                } else if error != nil {
-                    self.reset(status: L10n.game("Game Center에 로그인하지 못했어요. 다시 시도해 주세요."))
+                } else if error != nil || controller == nil {
+                    self.finishAuthenticationFailure(L10n.game("Game Center에 로그인하지 못했어요. 다시 시도해 주세요."), forMatch: forMatch)
                 }
             }
         }
@@ -232,17 +248,29 @@ final class PixelVersusSession: NSObject, ObservableObject {
         statusText = L10n.game("대전 종료")
     }
 
-    private func dismissAuthenticationAndPresent() {
+    private func finishAuthenticationFailure(_ message: String, forMatch: Bool) {
+        reset(status: forMatch ? message : "")
+        if !forMatch { profileSignInMessage = message }
+        refreshGameCenterProfile()
+    }
+
+    private func dismissAuthenticationAndContinue(forMatch: Bool) {
         let controller = authController
         authController = nil
         let attempt = generation
-        if let controller, controller.presentingViewController != nil {
-            controller.dismiss(animated: true) { [weak self] in
-                guard let self, self.generation == attempt, self.phase == .authenticating else { return }
-                self.presentMatcher()
+        func complete() {
+            guard generation == attempt, phase == .authenticating else { return }
+            refreshGameCenterProfile()
+            if forMatch { presentMatcher() }
+            else {
+                phase = .idle
+                profileSigningIn = false
             }
+        }
+        if let controller, controller.presentingViewController != nil {
+            controller.dismiss(animated: true) { complete() }
         } else {
-            presentMatcher()
+            complete()
         }
     }
 
@@ -411,6 +439,7 @@ final class PixelVersusSession: NSObject, ObservableObject {
         generation = UUID()
         phase = .idle
         isSearching = false
+        profileSigningIn = false
         connectionTask?.cancel()
         connectionTask = nil
         if let controller = matchmaker {

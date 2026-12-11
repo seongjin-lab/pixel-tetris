@@ -10,23 +10,32 @@ struct HomeModePreview: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var started = Date.now
 
-    private static let loopDuration: Double = 14
+    private static let loopDuration: Double = 24
 
     private var isPlaying: Bool { isActive && !reduceMotion && scenePhase == .active }
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1 / 24, paused: !isPlaying)) { timeline in
-            let elapsed = max(0, timeline.date.timeIntervalSince(started))
-            let time = isPlaying ? elapsed.truncatingRemainder(dividingBy: Self.loopDuration) : 3.2
-            Canvas { context, size in
-                render(context, size: size, time: time, playing: isPlaying)
+        Group {
+            if isPlaying {
+                TimelineView(.animation(minimumInterval: 1 / 24)) { timeline in
+                    let elapsed = max(0, timeline.date.timeIntervalSince(started))
+                    preview(at: elapsed.truncatingRemainder(dividingBy: Self.loopDuration), playing: true)
+                }
+            } else {
+                preview(at: 4.2, playing: false)
             }
         }
-        .onChange(of: isPlaying) { _, running in
+        .onChange(of: isPlaying, initial: true) { _, running in
             if running { started = .now }
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
+    }
+
+    private func preview(at phase: Double, playing: Bool) -> some View {
+        Canvas { context, size in
+            render(context, size: size, time: phase, playing: playing)
+        }
     }
 
     private struct Tile {
@@ -80,14 +89,13 @@ struct HomeModePreview: View {
         guard size.width > 0, size.height > 0 else { return }
 
         let time: Double
-        // Establish the board, approach at a readable pace, let the clear play at speed,
-        // and hold the resulting board before dissolving back into the initial state.
+        // Start in motion, let the first clear play, then follow a second
+        // placement and the next piece instead of holding a static end card.
         switch phase {
-        case ..<1.0: time = 0
-        case ..<5.4: time = (phase - 1) * (2.52 / 4.4)
-        case ..<6.8: time = 2.52 + (phase - 5.4)
-        case ..<11.8: time = 3.92 + (phase - 6.8) * (2.22 / 5)
-        default: time = 6.14
+        case ..<6.1: time = 0.83 + phase * (1.69 / 6.1)
+        case ..<7.7: time = 2.52 + (phase - 6.1)
+        case ..<16.9: time = 4.12 + (phase - 7.7) * (3.5 / 9.2)
+        default: time = 7.62 + (phase - 16.9) * (3.16 / 7.1)
         }
 
         let accent: Color = switch mode {
@@ -123,8 +131,7 @@ struct HomeModePreview: View {
         // In a tall carousel card, bottom alignment left its entire upper half blank.
         let top = paired ? (size.height - cell * 20) * 0.36 : size.height * 0.99 - cell * 20
         let left = (size.width - total) / 2
-        let fade = playing ? 0.3 + 0.7 * min(smooth(clamped(phase / 1.05)),
-                                                 smooth(clamped((Self.loopDuration - phase) / 1.38))) : 1
+        let fade = playing ? 0.35 + 0.65 * smooth(clamped((Self.loopDuration - phase) / 0.6)) : 1
         var drawing = context
         drawing.opacity = fade
         let board = CGRect(x: left, y: top, width: cell * 10, height: cell * 20)
@@ -219,10 +226,21 @@ struct HomeModePreview: View {
             }
         }
         if time > 4.06 {
-            let y = max(0, floor((time - 4.06) * 3.1))
-            let x: CGFloat = mode == .challenge ? (time < 5.45 ? 4 : 5) : time < 4.97 ? 4 : time < 5.45 ? 3 : 2
-            piece(draw, board: board, cell: cell, x: x, y: y, shape: [(1, 0), (0, 1), (1, 1), (2, 1)],
-                  color: mode == .challenge ? 0 : 5)
+            let targetX: CGFloat = mode == .arcade ? 3 : 4
+            let travel = clamped((time - 4.32) / 1.16)
+            let x = 5 + ((targetX - 5) * travel).rounded(.awayFromZero)
+            let approach = min(12, max(0, floor((time - 4.06) * 4.0)))
+            let drop = smooth(clamped((time - 7.06) / 0.48))
+            let targetY: CGFloat = mode == .classic || mode == .versus ? 18 : 17
+            let y = drop >= 1 ? targetY : approach + drop * (targetY - approach)
+            let shape = time < 5.12 ? [(0, 0), (0, 1), (1, 1), (0, 2)] : [(1, 0), (0, 1), (1, 1), (2, 1)]
+            piece(draw, board: board, cell: cell, x: x, y: y, shape: shape, color: mode == .challenge ? 0 : 5)
+        }
+        if time >= 8.12 {
+            let y = min(13, floor((time - 8.12) * 4.45))
+            let x: CGFloat = mode == .challenge ? 4 : time >= 9.9 ? 6 : time >= 9.32 ? 5 : 4
+            let shape = time < 9.08 ? [(0, 0), (0, 1), (1, 1), (1, 2)] : [(1, 0), (2, 0), (0, 1), (1, 1)]
+            piece(draw, board: board, cell: cell, x: x, y: y, shape: shape, color: mode == .arcade ? 2 : 4)
         }
     }
 
@@ -266,10 +284,16 @@ struct HomeModePreview: View {
                 tile(draw, board: board, cell: cell, x: CGFloat(x), y: 20 - arrival, color: 7, opacity: 0.96)
             }
         }
-        let y = min(13, 1 + floor(time * 2.55))
+        let y = min(14, 1 + floor(time * 2.55))
         let x: CGFloat = time > 1.4 ? 2 : time > 0.66 ? 3 : 4
         let shape = time > 1.76 ? [(0, 0), (0, 1), (1, 1), (0, 2)] : [(1, 0), (0, 1), (1, 1), (2, 1)]
         piece(draw, board: board, cell: cell, x: x, y: y, shape: shape, color: 5)
+        if time > 5.85 {
+            let nextY = min(13, floor((time - 5.85) * 3.1))
+            let nextX: CGFloat = time > 8.9 ? 6 : 5
+            piece(draw, board: board, cell: cell, x: nextX, y: nextY,
+                  shape: [(0, 0), (1, 0), (0, 1), (1, 1)], color: 3)
+        }
     }
 
     private func heat(_ context: GraphicsContext, board: CGRect, cell: CGFloat, phase: Double, playing: Bool) {
