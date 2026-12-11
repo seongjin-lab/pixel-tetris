@@ -2,6 +2,9 @@ import SwiftUI
 
 enum ShopProduct: String, CaseIterable, Identifiable {
     case swap, bomb, robot, cat, slime, secretTheme
+    case trailWhite, trailMint, trailEmber, trailPrism
+
+    var trail: TrailSkin? { TrailSkin(rawValue: rawValue) }
 
     var id: String { rawValue }
 
@@ -13,6 +16,10 @@ enum ShopProduct: String, CaseIterable, Identifiable {
         case .cat: "고양이"
         case .slime: "슬라임"
         case .secretTheme: "히든 테마"
+        case .trailWhite: "기본 흰 선"
+        case .trailMint: "민트 리본"
+        case .trailEmber: "불씨"
+        case .trailPrism: "프리즘"
         }
     }
 
@@ -24,6 +31,7 @@ enum ShopProduct: String, CaseIterable, Identifiable {
         case .cat: 24
         case .slime: 38
         case .secretTheme: 55
+        case .trailWhite, .trailMint, .trailEmber, .trailPrism: trail?.price ?? 0
         }
     }
 
@@ -35,6 +43,10 @@ enum ShopProduct: String, CaseIterable, Identifiable {
         case .cat: "고양이 캐릭터로 바꿔요."
         case .slime: "슬라임 캐릭터로 바꿔요."
         case .secretTheme: "새 배경과 숨겨진 챌린지 10개가 열려요."
+        case .trailWhite: "지금 쓰는 얇고 부드러운 흰 선"
+        case .trailMint: "두 가닥의 차가운 빛이 나란히 흘러요."
+        case .trailEmber: "주황빛 선 뒤로 작은 픽셀 불씨가 튀어요."
+        case .trailPrism: "분홍색에서 보라·파랑으로 번지는 선"
         }
     }
 
@@ -46,6 +58,10 @@ enum ShopProduct: String, CaseIterable, Identifiable {
         case .cat: ArcadeSkin.color(0xFFD49B)
         case .slime: ArcadeSkin.color(0xA8EA8F)
         case .secretTheme: ArcadeSkin.color(0xDBA7FA)
+        case .trailWhite: ArcadeSkin.ink
+        case .trailMint: ArcadeSkin.color(0x8cefd9)
+        case .trailEmber: ArcadeSkin.color(0xffb078)
+        case .trailPrism: ArcadeSkin.color(0xc8a5fa)
         }
     }
 
@@ -69,6 +85,7 @@ enum ShopProduct: String, CaseIterable, Identifiable {
         case .secretTheme:
             ["..........",".....H....","....H#H...","...H###H..","..H#####H.",
              ".H###*###H","..H#####H.","...H###H..","....H#H...",".....H...."]
+        case .trailWhite, .trailMint, .trailEmber, .trailPrism: []
         }
     }
 }
@@ -92,9 +109,11 @@ struct PixelShopView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     walletCard
-                    products("소모품", number: "01", detail: "구매할 때마다 보유 수량이 늘어요.", items: [.swap, .bomb])
+                    products("소모품", number: "01", detail: "아케이드에서만 쓸 수 있어요.", items: [.swap, .bomb])
                     products("캐릭터", number: "02", detail: "한 번 해금하면 언제든 장착할 수 있어요.", items: [.robot, .cat, .slime])
                     products("특별 보상", number: "03", detail: "코인을 모아 숨겨진 테마를 열어 보세요.", items: [.secretTheme])
+                    products("터치 궤적", number: "04", detail: "터치 조작에서만 보여요. 해금한 스킨은 무료로 다시 장착할 수 있어요.",
+                             items: [.trailWhite, .trailMint, .trailEmber, .trailPrism])
                 }
                 .padding(.horizontal, 18)
                 .padding(.top, 16)
@@ -218,6 +237,8 @@ struct PixelShopView: View {
         HStack(spacing: 9) {
             Group {
                 switch item {
+                case .trailWhite, .trailMint, .trailEmber, .trailPrism:
+                    TrailSwatch(skin: item.trail ?? .white)
                 case .robot, .cat, .slime:
                     ShopCompanion(kind: item.rawValue, mood: .idle, tint: item.tint)
                 case .secretTheme:
@@ -265,6 +286,11 @@ struct PixelShopView: View {
             if wallet.equipped == item.rawValue { return .equipped }
             let owned = item == .cat ? wallet.catUnlocked : wallet.slimeUnlocked
             if owned { return .equip }
+            return wallet.coins >= item.price ? .buy : .insufficient
+        case .trailWhite, .trailMint, .trailEmber, .trailPrism:
+            guard let skin = item.trail else { return .insufficient }
+            if wallet.trailSkin == skin { return .equipped }
+            if wallet.ownsTrail(skin) { return .equip }
             return wallet.coins >= item.price ? .buy : .insufficient
         case .secretTheme:
             if wallet.secretUnlocked { return wallet.secretEquipped ? .themeOff : .themeOn }

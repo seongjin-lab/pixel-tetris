@@ -46,7 +46,7 @@ final class GameAudio: ObservableObject {
             prepared = true
             try? AVAudioSession.sharedInstance().setCategory(.ambient, mode: .default)
             try? AVAudioSession.sharedInstance().setActive(true)
-            for name in ["rotate", "lock", "clear", "multi", "combo", "over"] {
+            for name in ["rotate", "lock", "clear", "multi", "combo", "over", "coin"] {
                 if let url = Bundle.main.url(forResource: name, withExtension: "wav"),
                    let player = try? AVAudioPlayer(contentsOf: url) {
                     player.prepareToPlay()

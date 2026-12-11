@@ -2,9 +2,22 @@ import SwiftUI
 
 /// The guide content; the presenting screen owns its title, scrolling and dismissal.
 struct HowToPlayView: View {
+    var onPractice: (() -> Void)? = nil
+
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             goal
+            if let onPractice {
+                Button(action: onPractice) {
+                    Label("튜토리얼 다시 연습", systemImage: "hand.draw")
+                        .font(.subheadline.weight(.heavy))
+                        .foregroundStyle(ArcadeSkin.color(0x80ebcf))
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .background { PixelCorner(step: 2).fill(ArcadeSkin.key) }
+                }
+                .buttonStyle(PixelButton())
+                .accessibilityIdentifier("help-tutorial")
+            }
             section("손가락 조작", icon: "hand.tap", tint: ArcadeSkin.lilac, id: "help-controls") {
                 entry("탭", detail: "블록을 돌려요.", icon: "arrow.clockwise", tint: ArcadeSkin.lilac)
                 separator
@@ -19,6 +32,11 @@ struct HowToPlayView: View {
                 .foregroundStyle(ArcadeSkin.ink.opacity(0.76))
                 .fixedSize(horizontal: false, vertical: true)
 
+
+            section("블루투스 게임패드", icon: "gamecontroller.fill", tint: ArcadeSkin.lilac, id: "help-gamepad") {
+                entry("아이폰과 연결하면 바로 사용", detail: "방향키나 왼쪽 스틱으로 좌우 이동·하강, 아래쪽 버튼(A·×)으로 회전, 오른쪽 버튼(B·○) 또는 오른쪽 범퍼로 즉시 낙하해요.", icon: "gamecontroller", tint: ArcadeSkin.lilac)
+            }
+
             section("모드 선택", icon: "square.grid.2x2", tint: ArcadeSkin.lilac, id: "help-modes") {
                 entry("클래식", detail: "기본 블록 7가지로 줄을 쌓고 지워요.", icon: "square.grid.2x2.fill", tint: ArcadeSkin.lilac)
                 separator
@@ -29,7 +47,7 @@ struct HowToPlayView: View {
             section("코인과 상점", icon: "centsign.circle.fill", tint: ArcadeSkin.amber, id: "help-shop") {
                 entry("코인 획득", detail: "클래식·아케이드는 코인이 박힌 줄을 지우면 코인을 얻어요. 한 판에 나오는 개수는 정해져 있어요. 챌린지는 스테이지 첫 클리어 때 보상을 받아요.", icon: "centsign.circle.fill", tint: ArcadeSkin.amber)
                 separator
-                entry("아이템", detail: "상점에서 산 아이템은 클래식·아케이드의 게임 화면 위쪽에서 사용해요. 교체는 다음 블록만 바꾸고, 폭탄은 쌓인 블록을 터뜨려요.", icon: "burst.fill", tint: ArcadeSkin.amber)
+                entry("아이템", detail: "상점에서 산 아이템은 아케이드의 게임 화면 위쪽에서만 사용해요. 교체는 다음 블록만 바꾸고, 폭탄은 쌓인 블록을 터뜨려요.", icon: "burst.fill", tint: ArcadeSkin.amber)
             }
             section("아케이드 특수 효과", icon: "sparkles", tint: ArcadeSkin.amber, id: "help-powers") {
                 entry("폭탄", detail: "폭탄이 놓인 줄을 지우면 주변 5×5칸이 터져요. 범위 안의 다른 폭탄도 이어서 터져요.",

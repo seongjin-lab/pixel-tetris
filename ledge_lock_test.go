@@ -59,3 +59,46 @@ func TestHardDropOffLedgeKeepsSaveCompatible(t *testing.T) {
 		t.Fatal("a real hard drop should clear the old deadline and remain loadable")
 	}
 }
+
+func TestTouchSideMoveAddsOneBoundedFloorBuffer(t *testing.T) {
+	now := time.Unix(1, 0)
+	g := newGame()
+	g.current = piece{4, point{3, 18}, shapes[3]}
+	g.current = g.landing()
+	g.updateGrounding(now)
+	original := g.lockAt
+	if !g.moveTouchSide(1, now.Add(320*time.Millisecond)) {
+		t.Fatal("expected a legal bottom adjustment")
+	}
+	want := original.Add(150 * time.Millisecond)
+	if !g.lockAt.Equal(want) {
+		t.Fatalf("deadline = %v; want %v", g.lockAt, want)
+	}
+	for i := 0; i < 6; i++ {
+		dx := -1
+		if i%2 != 0 {
+			dx = 1
+		}
+		if !g.moveTouchSide(dx, now.Add(time.Duration(350+i*25)*time.Millisecond)) || !g.lockAt.Equal(want) {
+			t.Fatal("held sideways input must not extend the floor deadline a second time")
+		}
+	}
+	savedAt := now.Add(480 * time.Millisecond)
+	copy := g.snapshot(savedAt, savedAt).restore(savedAt)
+	if copy == nil || !copy.moveTouchSide(-1, savedAt.Add(time.Millisecond)) || !copy.lockAt.Equal(want) {
+		t.Fatal("resume must preserve the deadline and not grant a second buffer")
+	}
+	if copy.advanceLock(want.Add(-time.Millisecond)) || !copy.advanceLock(want) {
+		t.Fatal("block did not lock at the bounded deadline")
+	}
+}
+
+func TestTouchSideMoveOffLedgeKeepsExistingDeadline(t *testing.T) {
+	now := time.Unix(1, 0)
+	g := ledgeGame()
+	g.updateGrounding(now)
+	original := g.lockAt
+	if !g.moveTouchSide(1, now.Add(250*time.Millisecond)) || !g.lockAt.Equal(original) {
+		t.Fatal("moving into air should not extend the grounding deadline")
+	}
+}

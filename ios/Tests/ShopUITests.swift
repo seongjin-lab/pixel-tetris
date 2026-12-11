@@ -10,6 +10,7 @@ final class ShopUI: XCTestCase {
 
     func testShopPurchasesRestorationAndHiddenChallenge() {
         let app = XCUIApplication()
+        app.launchArguments = ["-tutorialFinishedV1", "YES"]
         app.launch()
         app.buttons["home-shop"].tap()
         XCTAssertTrue(app.buttons["shop-close"].exists)
@@ -23,7 +24,7 @@ final class ShopUI: XCTestCase {
 
         app.terminate()
         // Test the normal backfill path with three already completed base themes.
-        app.launchArguments = ["-challengeProgressV1", "2730"]
+        app.launchArguments = ["-tutorialFinishedV1", "YES", "-challengeProgressV1", "2730"]
         app.launch()
         app.buttons["home-shop"].tap()
         XCTAssertTrue(swap.isEnabled)
@@ -41,12 +42,19 @@ final class ShopUI: XCTestCase {
         add(screenshot)
         app.terminate()
 
-        app.launchArguments = []
+        app.launchArguments = ["-tutorialFinishedV1", "YES"]
         app.launch()
         app.buttons["home-shop"].tap()
         XCTAssertEqual(balance.label, savedBalance)
         app.buttons["shop-close"].tap()
         app.buttons["start"].tap()
+        XCTAssertFalse(app.buttons["gameplay-item-swap"].exists)
+        XCTAssertFalse(app.buttons["gameplay-item-bomb"].exists)
+        let classicLevel = app.descendants(matching: .any)["hud-level"].firstMatch
+        XCTAssertTrue(classicLevel.label.contains("다음 레벨까지 10줄"))
+        app.terminate()
+        app.launch()
+        tapScrolled(app.buttons["startMix"], in: app)
         let swapItem = app.buttons["gameplay-item-swap"]
         let bombItem = app.buttons["gameplay-item-bomb"]
         XCTAssertEqual(swapItem.value as? String, "1개")

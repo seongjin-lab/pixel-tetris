@@ -3,6 +3,7 @@ import XCTest
 final class VersusLobbyUI: XCTestCase {
     func testLobbyDescribesFullPermanentSteelAndReturnsToSoloMenu() {
         let app = XCUIApplication()
+        app.launchArguments = ["-tutorialFinishedV1", "YES"]
         app.launch()
         let versus = app.buttons["home-versus"]
         if !versus.isHittable { app.scrollViews.firstMatch.swipeUp() }
@@ -16,7 +17,7 @@ final class VersusLobbyUI: XCTestCase {
 
     func testLocalEnginePresentationQueuesSteelWithoutAffectingActivePiece() {
         let app = XCUIApplication()
-        app.launchArguments = ["--versus-local-ui-test"]
+        app.launchArguments = ["-tutorialFinishedV1", "YES", "--versus-local-ui-test"]
         app.launch()
         let entry = app.buttons["home-versus"]
         if !entry.isHittable { app.scrollViews.firstMatch.swipeUp() }

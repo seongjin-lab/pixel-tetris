@@ -3,6 +3,7 @@ import XCTest
 final class AudioSettingsUI: XCTestCase {
     func testSeparateAudioAndHapticPreferencesPersist() {
         let app = XCUIApplication()
+        app.launchArguments = ["-tutorialFinishedV1", "YES"]
         app.launch()
         app.buttons["home-settings"].tap()
         let music = app.sliders["settings-music-volume"]

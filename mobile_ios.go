@@ -10,6 +10,7 @@ import (
 )
 
 var mobileGame *game
+var mobileTutorial bool
 var mobileFall, mobileReward time.Time
 var mobileStores [modeCount]runStore
 
@@ -36,8 +37,9 @@ func PTCanResume(slot C.int) C.int {
 }
 
 type mobileFrame struct {
-	Feedback string `json:"feedback"`
-	Mixed    bool   `json:"mixed"`
+	TutorialGap *int   `json:"tutorialGap,omitempty"`
+	Feedback    string `json:"feedback"`
+	Mixed       bool   `json:"mixed"`
 
 	Cells          [boardHeight * boardWidth]int `json:"cells"`
 	NextPower      int                           `json:"nextPower,omitempty"`
@@ -46,6 +48,9 @@ type mobileFrame struct {
 	Score          int                           `json:"score"`
 	Lines          int                           `json:"lines"`
 	Level          int                           `json:"level"`
+	LevelProgress  int                           `json:"levelProgress"`
+	LevelGoal      int                           `json:"levelGoal"`
+	LevelMax       bool                          `json:"levelMax"`
 	Paused         bool                          `json:"paused"`
 	Over           bool                          `json:"over"`
 	Danger         bool                          `json:"danger"`
@@ -57,6 +62,7 @@ type mobileFrame struct {
 	Sounds         []string                      `json:"sounds"`
 	Impact         *arcadeImpact                 `json:"impact,omitempty"`
 	CoinCells      []int                         `json:"coinCells,omitempty"`
+	CoinPickups    []int                         `json:"coinPickups,omitempty"`
 	CoinsEarned    int                           `json:"coinsEarned,omitempty"`
 	CoinRunID      string                        `json:"coinRunID,omitempty"`
 	ItemSwapReady  bool                          `json:"itemSwapReady,omitempty"`
@@ -77,7 +83,7 @@ type mobileDrop struct {
 }
 
 func saveMobileRun(g *game, now time.Time) {
-	if g != nil && g.challenge == nil && g.versus == nil {
+	if !mobileTutorial && g != nil && g.challenge == nil && g.versus == nil {
 		_ = mobileStores[g.mode].save(g, now, mobileFall)
 	}
 }
@@ -118,7 +124,8 @@ func PTGame(input *C.char) *C.char {
 		return nil
 	}
 	switch action {
-	case "start", "startMix", "restart":
+	case "start", "startMix", "restart", "startTutorial":
+		mobileTutorial = action == "startTutorial"
 		if action == "restart" && mobileGame != nil && mobileGame.versus != nil {
 			return nil
 		}
@@ -131,12 +138,21 @@ func PTGame(input *C.char) *C.char {
 		}
 		if action == "restart" && mobileGame != nil && mobileGame.challenge != nil {
 			mobileGame = newChallenge(mobileGame.challenge.stage)
+		} else if mobileTutorial {
+			mobileGame = newTutorialGame()
 		} else {
 			mobileGame = newGameInMode(mode)
 		}
 		mobileFall = now.Add(mobileGame.interval(now))
 		mobileReward = time.Time{}
+	case "finishTutorial":
+		if !mobileTutorial || mobileGame == nil {
+			return nil
+		}
+		mobileTutorial = false
+		mobileFall = now.Add(mobileGame.touchInterval(now))
 	case "resume", "resumeMix":
+		mobileTutorial = false
 		mode := classicMode
 		if action == "resumeMix" {
 			mode = mixMode
@@ -151,6 +167,7 @@ func PTGame(input *C.char) *C.char {
 	case "menu":
 		saveMobileRun(mobileGame, now)
 		mobileGame = nil
+		mobileTutorial = false
 		return nil
 	}
 	g := mobileGame
@@ -160,6 +177,7 @@ func PTGame(input *C.char) *C.char {
 	if g.versus == nil {
 		g.enableEconomy()
 	}
+	g.coinPickups = g.coinPickups[:0]
 	var itemUsed string
 	var itemCenter *[2]int
 	var sounds []string
@@ -238,7 +256,7 @@ func PTGame(input *C.char) *C.char {
 		if !redraw {
 			return nil
 		}
-	case "start", "startMix", "resume", "resumeMix", "restart", "startedChallenge", "startedVersus", "receivedVersusAttack":
+	case "start", "startMix", "resume", "resumeMix", "restart", "startTutorial", "finishTutorial", "startedChallenge", "startedVersus", "receivedVersusAttack":
 	default:
 		if g.paused || g.over || g.clearCount != 0 || g.dropping() || !g.spawnAt.IsZero() {
 			return nil
@@ -249,11 +267,11 @@ func PTGame(input *C.char) *C.char {
 		previous := g.lockAt
 		switch action {
 		case "left":
-			if g.move(-1, 0) {
+			if g.moveTouchSide(-1, now) {
 				feedback = "move"
 			}
 		case "right":
-			if g.move(1, 0) {
+			if g.moveTouchSide(1, now) {
 				feedback = "move"
 			}
 		case "rotate":
@@ -295,7 +313,12 @@ func PTGame(input *C.char) *C.char {
 	saveMobileRun(g, now)
 	frame := g.mobileFrame(sounds, now)
 	frame.Feedback = feedback
+	if mobileTutorial {
+		x := tutorialGapColumn
+		frame.TutorialGap = &x
+	}
 	frame.ItemUsed, frame.ItemBombCenter = itemUsed, itemCenter
+	frame.CoinPickups = g.coinPickups
 	if locked || clearCompleted || itemCenter != nil {
 		frame.Impact = g.impact
 	}
@@ -307,7 +330,9 @@ func PTGame(input *C.char) *C.char {
 }
 
 func (g *game) mobileFrame(sounds []string, now time.Time) mobileFrame {
+	progress, goal := g.levelProgress()
 	frame := mobileFrame{
+		LevelProgress: progress, LevelGoal: goal, LevelMax: g.level() >= maxLevel,
 		Mixed: g.mode == mixMode, Score: g.score, Lines: g.lines, Level: g.level(), Paused: g.paused, Over: g.over,
 		Versus: g.versus, Challenge: g.challenge.frame(g.lines), Next: []int{g.next}, NextPower: g.nextPower.resolved(g.next).Kind, Sounds: sounds,
 	}
@@ -348,7 +373,7 @@ func (g *game) mobileFrame(sounds []string, now time.Time) mobileFrame {
 			}
 			idx := y*boardWidth + x
 			frame.Cells[idx] = id
-			if g.economy != nil && id != 0 && g.economy.Coins[y][x] {
+			if g.economy != nil && g.economy.Coins[y][x] && (id != 0 || g.clearing[y]) {
 				frame.CoinCells = append(frame.CoinCells, idx)
 			}
 		}
@@ -386,7 +411,7 @@ func main() {}
 //export PTNextTick
 func PTNextTick() C.double {
 	g := mobileGame
-	if g == nil {
+	if g == nil || (mobileTutorial && !g.dropping() && g.lockAt.IsZero() && g.clearCount == 0) {
 		return -1
 	}
 	now := time.Now()

@@ -297,7 +297,7 @@ private struct PixelModeMark: View {
 
 /// Original, resolution-independent pixel illustration. Each feature snaps to
 /// the artwork's 344 × 188 point virtual grid instead of using external art.
-private struct PixelHeroArtwork: View {
+struct PixelHeroArtwork: View {
     private let font: [Character: [String]] = [
         "P": ["11110","10001","10001","11110","10000","10000","10000"],
         "I": ["11111","00100","00100","00100","00100","00100","11111"],

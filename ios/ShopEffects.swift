@@ -198,3 +198,62 @@ private enum ShopPixels {
         }
     }
 }
+
+struct CoinPickupFlash: Identifiable {
+    let id = UUID()
+    let cell: Int
+    let start: Date
+    static let duration: TimeInterval = 0.48
+}
+
+struct CoinPickupLayer: View {
+    let flashes: [CoinPickupFlash]
+    let cell: CGFloat
+    let reduceMotion: Bool
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 60)) { timeline in
+            ZStack {
+                ForEach(flashes) { flash in
+                    let elapsed = timeline.date.timeIntervalSince(flash.start)
+                    if elapsed >= 0 && elapsed < CoinPickupFlash.duration {
+                        mark(for: flash.cell, phase: CGFloat(elapsed / CoinPickupFlash.duration))
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    private func mark(for index: Int, phase: CGFloat) -> some View {
+        let ease = 1 - pow(1 - phase, 3)
+        let x = (CGFloat(index % 10) + 0.5) * cell
+        let y = (CGFloat(index / 10) + 0.5) * cell
+        let fade = min(1, (1 - phase) * 2.25)
+        let thickness = reduceMotion ? 1 : max(0.21, abs(cos(phase * .pi * 2.6)))
+        let rise = reduceMotion ? 0 : cell * 1.18 * ease
+        return ZStack {
+            CoinTileMark()
+                .frame(width: cell * 1.40, height: cell * 1.40)
+                .scaleEffect(x: thickness, y: 1)
+                .rotationEffect(.degrees(reduceMotion ? 0 : Double(sin(phase * .pi * 4) * 12)))
+                .shadow(color: ArcadeSkin.amber.opacity(0.68), radius: cell * 0.13)
+                .position(x: x, y: y - rise)
+            if !reduceMotion {
+                ForEach(0..<6) { spark in
+                    let angle = CGFloat(spark) * .pi / 3 + 0.36
+                    let step = cell * (0.23 + ease * (spark.isMultiple(of: 2) ? 0.77 : 0.54))
+                    let size = max(1, cell * (0.09 - 0.06 * phase))
+                    Rectangle()
+                        .fill(spark.isMultiple(of: 2) ? ArcadeSkin.color(0xffefac) : ArcadeSkin.amber)
+                        .frame(width: size, height: size)
+                        .position(x: (x + cos(angle) * step).rounded(),
+                                  y: (y + sin(angle) * step - rise * 0.56).rounded())
+                }
+            }
+        }
+        .opacity(fade)
+    }
+}

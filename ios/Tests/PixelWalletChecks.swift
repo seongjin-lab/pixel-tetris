@@ -3,6 +3,16 @@ import Foundation
 @main
 enum PixelWalletChecks {
     static func main() throws {
+        let old = #"{"coins":24,"swaps":2,"bombs":1,"catUnlocked":true,"slimeUnlocked":false,"secretUnlocked":false,"equipped":"cat","secretEquipped":false,"challengeClaims":0}"#
+        var trails = try JSONDecoder().decode(PixelWallet.self, from: Data(old.utf8))
+        precondition(trails.trailSkin == .white && trails.ownsTrail(.white))
+        precondition(trails.swaps == 2 && trails.equipped == "cat")
+        precondition(!trails.buy(.trailPrism, cost: 30) && trails.coins == 24)
+        precondition(trails.buy(.trailMint, cost: 12) && trails.coins == 12 && trails.trailSkin == .mint)
+        precondition(trails.buy(.trailWhite, cost: 0) && trails.trailSkin == .white)
+        precondition(trails.buy(.trailMint, cost: 12) && trails.coins == 12 && trails.trailSkin == .mint)
+        let restored = try JSONDecoder().decode(PixelWallet.self, from: JSONEncoder().encode(trails))
+        precondition(restored.trailSkin == .mint && restored.ownsTrail(.mint))
         var wallet = PixelWallet()
         precondition(wallet.coins == 0 && wallet.equipped == "robot")
         precondition(!wallet.buy(.swap, cost: 4), "Cannot buy on an empty balance")

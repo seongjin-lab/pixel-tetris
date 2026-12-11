@@ -1,4 +1,5 @@
 import Foundation
+import CoreGraphics
 
 struct BoardSwipe {
     private static let horizontalStart: CGFloat = 0.35
@@ -92,5 +93,99 @@ struct BoardSwipe {
         }
         if !moved && elapsed <= 0.28 { return ["rotate"] }
         return commands
+    }
+}
+
+struct SwipeTrail {
+    private var origin = CGPoint.zero
+    private var samples: [(point: CGPoint, time: TimeInterval)] = []
+    var points: [CGPoint] { samples.map(\.point) }
+    var isVisible: Bool { samples.count > 1 }
+
+    mutating func begin(at point: CGPoint, time: TimeInterval) {
+        origin = point
+        samples.removeAll(keepingCapacity: true)
+    }
+
+    mutating func append(_ point: CGPoint, time: TimeInterval) {
+        if samples.isEmpty {
+            guard hypot(point.x - origin.x, point.y - origin.y) >= 4 else { return }
+            samples.append((origin, time))
+        }
+        guard let last = samples.last,
+              hypot(point.x - last.point.x, point.y - last.point.y) >= 0.7 else { return }
+        samples.removeAll { $0.time < time - 0.23 }
+        samples.append((point, time))
+        if samples.count > 40 { samples.removeFirst(samples.count - 40) }
+    }
+}
+
+/// Short-lived, analytic motion: no per-frame mutation or physics stepping.
+struct SwipeSpark {
+    let origin: CGPoint
+    let velocity: CGVector
+    let birth: TimeInterval
+    let life: TimeInterval
+    let size: CGFloat
+    let heat: CGFloat
+
+    func position(at time: TimeInterval) -> CGPoint {
+        let t = CGFloat(max(0, min(life, time - birth)))
+        let drag = t * (1 - 0.9 * t)
+        return CGPoint(x: origin.x + velocity.dx * drag,
+                       y: origin.y + velocity.dy * drag + 250 * t * t)
+    }
+
+    func opacity(at time: TimeInterval) -> CGFloat {
+        let left = CGFloat(max(0, min(1, 1 - (time - birth) / life)))
+        return left * left
+    }
+}
+
+struct SwipeSparkField {
+    static let limit = 24
+    private(set) var particles: [SwipeSpark] = []
+    private var lastEmission = -Double.infinity
+    private var random: UInt32 = 0xab894de1
+
+    mutating func clear() {
+        particles.removeAll(keepingCapacity: true)
+        lastEmission = -.infinity
+    }
+
+    mutating func prune(at now: TimeInterval) {
+        particles.removeAll { now >= $0.birth + $0.life }
+    }
+
+    mutating func emit(from start: CGPoint, to end: CGPoint, duration: TimeInterval,
+                       at now: TimeInterval, intensity: CGFloat) {
+        let dx = end.x - start.x, dy = end.y - start.y
+        let distance = hypot(dx, dy)
+        let speed = distance / CGFloat(max(0.003, duration))
+        guard distance >= 1.1, speed >= 210, now - lastEmission >= 0.011 else { return }
+        lastEmission = now
+        prune(at: now)
+        let power = min(1, (speed - 210) / 1050)
+        let count = max(1, min(7, Int((2 + 5 * power) * intensity)))
+        let overflow = particles.count + count - Self.limit
+        if overflow > 0 { particles.removeFirst(overflow) }
+        let x = dx / distance, y = dy / distance
+        for index in 0..<count {
+            let along = (CGFloat(index) + unit()) / CGFloat(count)
+            let spread = (unit() * 2 - 1) * (52 + 170 * power)
+            let back = 45 + (72 + 210 * power) * unit()
+            let spawn = 2 + 4 * unit()
+            particles.append(SwipeSpark(
+                origin: CGPoint(x: start.x + dx * along - y * spawn * (spread < 0 ? -1 : 1),
+                                y: start.y + dy * along + x * spawn * (spread < 0 ? -1 : 1)),
+                velocity: CGVector(dx: -x * back - y * spread, dy: -y * back + x * spread - 36),
+                birth: now, life: 0.17 + Double(unit()) * 0.22,
+                size: 1.25 + (1.5 + power) * unit(), heat: unit()))
+        }
+    }
+
+    private mutating func unit() -> CGFloat {
+        random = random &* 1_664_525 &+ 1_013_904_223
+        return CGFloat(random >> 8) / 16_777_216
     }
 }

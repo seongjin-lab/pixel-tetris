@@ -4,7 +4,6 @@ import (
 	cryptorand "crypto/rand"
 	"encoding/binary"
 	"encoding/hex"
-	"slices"
 	"time"
 )
 
@@ -76,7 +75,7 @@ func (g *game) tagActiveCoin() {
 }
 
 func (g *game) canUseItem(now time.Time) bool {
-	return g.economy != nil && g.challenge == nil && !g.paused && !g.over &&
+	return g.mode == mixMode && g.economy != nil && g.versus == nil && g.challenge == nil && !g.paused && !g.over &&
 		g.clearCount == 0 && g.spawnAt.IsZero() && !g.dropping() &&
 		(g.lockAt.IsZero() || now.Before(g.lockAt))
 }
@@ -86,17 +85,6 @@ func (g *game) useItemSwap(now time.Time) bool {
 		return false
 	}
 	previous := g.next
-	if g.mode == classicMode {
-		// Preserve the unseen bag order. Move past the replaced shape if
-		// it happens to occur again at the adjoining bag boundary.
-		for i, id := range g.bag {
-			if id+1 != previous {
-				g.next, g.nextPower = id+1, piecePower{}
-				g.bag = slices.Delete(g.bag, i, i+1)
-				return true
-			}
-		}
-	}
 	for g.next == previous {
 		g.queueNext()
 	}

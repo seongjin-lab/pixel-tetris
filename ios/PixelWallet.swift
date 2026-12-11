@@ -2,6 +2,22 @@ import Foundation
 
 enum WalletProduct: String {
     case swap, bomb, robot, cat, slime, secretTheme
+    case trailWhite, trailMint, trailEmber, trailPrism
+
+    var trail: TrailSkin? { TrailSkin(rawValue: rawValue) }
+}
+
+enum TrailSkin: String, CaseIterable, Codable {
+    case white = "trailWhite", mint = "trailMint", ember = "trailEmber", prism = "trailPrism"
+
+    var price: Int {
+        switch self {
+        case .white: 0
+        case .mint: 12
+        case .ember: 20
+        case .prism: 30
+        }
+    }
 }
 
 /// Saved as a single versioned value. Each classic/arcade save has its own
@@ -23,6 +39,18 @@ struct PixelWallet: Codable, Equatable {
     private var classicReceipt: Receipt?
     private var arcadeReceipt: Receipt?
     private var challengeClaims: UInt64 = 0
+    // Optional so existing wallets decode without resetting balances or unlocks.
+    private var unlockedTrails: Set<TrailSkin>?
+    private var selectedTrail: TrailSkin?
+
+    var trailSkin: TrailSkin {
+        guard let selectedTrail, ownsTrail(selectedTrail) else { return .white }
+        return selectedTrail
+    }
+
+    func ownsTrail(_ skin: TrailSkin) -> Bool {
+        skin == .white || unlockedTrails?.contains(skin) == true
+    }
 
     @discardableResult
     mutating func collect(run: String, total: Int, mixed: Bool) -> Int {
@@ -69,6 +97,17 @@ struct PixelWallet: Codable, Equatable {
 
     mutating func buy(_ product: WalletProduct, cost: Int) -> Bool {
         guard cost >= 0 else { return false }
+        if let skin = product.trail {
+            if !ownsTrail(skin) {
+                guard coins >= skin.price else { return false }
+                coins -= skin.price
+                var unlocked = unlockedTrails ?? []
+                unlocked.insert(skin)
+                unlockedTrails = unlocked
+            }
+            selectedTrail = skin
+            return true
+        }
         switch product {
         case .robot:
             equipped = product.rawValue
@@ -90,7 +129,7 @@ struct PixelWallet: Codable, Equatable {
         case .cat: catUnlocked = true; equipped = product.rawValue
         case .slime: slimeUnlocked = true; equipped = product.rawValue
         case .secretTheme: secretUnlocked = true; secretEquipped = true
-        case .robot: break
+        case .robot, .trailWhite, .trailMint, .trailEmber, .trailPrism: break
         }
         return true
     }
