@@ -19,7 +19,8 @@ final class ShopUI: XCTestCase {
         XCTAssertFalse(swap.isEnabled)
         XCTAssertFalse(bomb.isEnabled)
         app.buttons["shop-close"].tap()
-        tapScrolled(app.buttons["home-challenge"], in: app)
+        app.buttons["home-mode-challenge"].tap()
+        app.buttons["home-challenge"].tap()
         XCTAssertFalse(app.buttons["challenge-theme-3"].exists)
 
         app.terminate()
@@ -54,7 +55,8 @@ final class ShopUI: XCTestCase {
         XCTAssertTrue(classicLevel.label.contains("다음 레벨까지 10줄"))
         app.terminate()
         app.launch()
-        tapScrolled(app.buttons["startMix"], in: app)
+        app.buttons["home-mode-arcade"].tap()
+        app.buttons["startMix"].tap()
         let swapItem = app.buttons["gameplay-item-swap"]
         let bombItem = app.buttons["gameplay-item-bomb"]
         XCTAssertEqual(swapItem.value as? String, "1개")
@@ -74,7 +76,8 @@ final class ShopUI: XCTestCase {
         app.terminate()
         app.launch()
 
-        tapScrolled(app.buttons["home-challenge"], in: app)
+        app.buttons["home-mode-challenge"].tap()
+        app.buttons["home-challenge"].tap()
         tapScrolled(app.buttons["challenge-theme-3"], in: app)
         let first = app.buttons["challenge-stage-30"]
         XCTAssertTrue(first.isEnabled)

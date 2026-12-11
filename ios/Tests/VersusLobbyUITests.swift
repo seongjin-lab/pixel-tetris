@@ -5,13 +5,15 @@ final class VersusLobbyUI: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["-tutorialFinishedV1", "YES"]
         app.launch()
+        app.buttons["home-mode-versus"].tap()
         let versus = app.buttons["home-versus"]
-        if !versus.isHittable { app.scrollViews.firstMatch.swipeUp() }
         XCTAssertTrue(versus.waitForExistence(timeout: 6))
         versus.tap()
         XCTAssertTrue(app.staticTexts["versus-rules"].label.contains("지울 수 없는"))
         XCTAssertTrue(app.buttons["versus-connect"].exists)
         app.buttons["versus-lobby-back"].tap()
+        XCTAssertTrue(app.buttons["home-versus"].exists)
+        app.buttons["home-mode-classic"].tap()
         XCTAssertTrue(app.buttons["start"].exists)
     }
 
@@ -19,8 +21,8 @@ final class VersusLobbyUI: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["-tutorialFinishedV1", "YES", "--versus-local-ui-test"]
         app.launch()
+        app.buttons["home-mode-versus"].tap()
         let entry = app.buttons["home-versus"]
-        if !entry.isHittable { app.scrollViews.firstMatch.swipeUp() }
         entry.tap()
         app.buttons["versus-connect"].tap()
         let pending = app.staticTexts["versus-pending"]
@@ -39,6 +41,8 @@ final class VersusLobbyUI: XCTestCase {
         app.buttons["versus-leave-confirm"].tap()
         XCTAssertTrue(app.staticTexts["versus-result-title"].waitForExistence(timeout: 5))
         app.buttons["versus-return"].tap()
+        XCTAssertTrue(app.buttons["home-versus"].exists)
+        app.buttons["home-mode-classic"].tap()
         XCTAssertTrue(app.buttons["start"].exists)
     }
 }

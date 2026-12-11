@@ -46,8 +46,6 @@ final class ControlsUI: XCTestCase {
         XCTAssertTrue(app.buttons["resume"].waitForExistence(timeout: 6))
 
         let help = app.buttons["home-help"]
-        if !help.isHittable { app.scrollViews.firstMatch.swipeUp() }
-        if !help.isHittable { app.scrollViews.firstMatch.swipeUp() }
         help.tap()
         app.buttons["help-tutorial"].tap()
         XCTAssertEqual(step.label, "오른쪽으로 한 칸")
@@ -106,6 +104,7 @@ final class ControlsUI: XCTestCase {
         }
 
         for (startID, resumeID, mode) in [("start", "resume", "클래식"), ("startMix", "resumeMix", "아케이드")] {
+            app.buttons[startID == "start" ? "home-mode-classic" : "home-mode-arcade"].tap()
             let resume = app.buttons[resumeID], start = app.buttons[startID]
             let confirm = app.buttons["new-run-confirm"]
             tapHome(resume.exists ? resume : start)
@@ -140,6 +139,30 @@ final class ControlsUI: XCTestCase {
         }
     }
 
+    func testHomeCarouselSwipesThroughFourModesAndKeepsSelection() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages", "(ko)", "-tutorialFinishedV1", "YES"]
+        app.launch()
+        let classic = app.buttons["home-mode-classic"]
+        XCTAssertTrue(classic.waitForExistence(timeout: 6))
+        XCTAssertTrue(app.buttons["start"].isHittable)
+        app.swipeLeft()
+        XCTAssertTrue((app.buttons["resumeMix"].exists ? app.buttons["resumeMix"] : app.buttons["startMix"]).waitForExistence(timeout: 5))
+        app.swipeLeft()
+        XCTAssertTrue(app.buttons["home-challenge"].waitForExistence(timeout: 5))
+        app.swipeLeft()
+        XCTAssertTrue(app.buttons["home-versus"].waitForExistence(timeout: 5))
+        app.buttons["home-versus"].tap()
+        app.buttons["versus-lobby-back"].tap()
+        XCTAssertTrue(app.buttons["home-versus"].waitForExistence(timeout: 5))
+        classic.tap()
+        XCTAssertTrue(app.buttons["start"].waitForExistence(timeout: 5))
+        let screenshot = XCTAttachment(screenshot: app.screenshot())
+        screenshot.name = "Classic carousel"
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
+    }
+
     func testHomeHeaderIconsAreEqualSizeAndOpenTheirScreens() {
         let app = XCUIApplication()
         app.launchArguments = ["-AppleLanguages", "(ko)", "-tutorialFinishedV1", "YES"]
@@ -149,6 +172,9 @@ final class ControlsUI: XCTestCase {
         let settings = app.buttons["home-settings"]
         XCTAssertTrue(help.waitForExistence(timeout: 6))
         XCTAssertTrue(help.isHittable && shop.isHittable && settings.isHittable)
+        let logo = app.descendants(matching: .any)["home-logo"].firstMatch
+        XCTAssertTrue(logo.exists)
+        XCTAssertEqual(logo.frame.width / logo.frame.height, 188.0 / 41.0, accuracy: 0.15)
         for item in [shop, help, settings] {
             XCTAssertEqual(item.frame.width, 44, accuracy: 1)
             XCTAssertEqual(item.frame.height, 44, accuracy: 1)

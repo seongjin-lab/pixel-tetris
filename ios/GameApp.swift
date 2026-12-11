@@ -121,6 +121,7 @@ private struct GameView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.displayScale) private var displayScale
     @State private var frame: Frame?
+    @State private var selectedHomeMode: HomeMode = .classic
     @AppStorage("tutorialFinishedV1") private var tutorialFinished = false
     @State private var didLoadLocalProgress = false
     @State private var tutorialLesson: FirstRunLesson?
@@ -228,7 +229,8 @@ private struct GameView: View {
             } else if frame == nil && didLoadLocalProgress && !tutorialFinished {
                 FirstRunTutorialView(start: { startTutorial() }, skip: skipTutorialWelcome)
             } else if frame == nil {
-                MainMenuView(classicBest: classicBest, arcadeBest: mixBest,
+                MainMenuView(selectedMode: $selectedHomeMode, previewEnabled: activePopup == nil,
+                             classicBest: classicBest, arcadeBest: mixBest,
                              hasClassicSave: hasSavedGame, hasArcadeSave: hasSavedMix,
                              onAction: mainMenuAction, onSettings: openSettings,
                              onHelp: { requestedPopup = .help },
