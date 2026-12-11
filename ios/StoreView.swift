@@ -10,16 +10,16 @@ enum ShopProduct: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .swap: "다음 블록 교체"
-        case .bomb: "폭탄"
-        case .robot: "로봇"
-        case .cat: "고양이"
-        case .slime: "슬라임"
-        case .secretTheme: "히든 테마"
-        case .trailWhite: "기본 흰 선"
-        case .trailMint: "민트 리본"
-        case .trailEmber: "불씨"
-        case .trailPrism: "프리즘"
+        case .swap: L10n.content("다음 블록 교체")
+        case .bomb: L10n.content("폭탄")
+        case .robot: L10n.content("로봇")
+        case .cat: L10n.content("고양이")
+        case .slime: L10n.content("슬라임")
+        case .secretTheme: L10n.content("히든 테마")
+        case .trailWhite: L10n.content("기본 흰 선")
+        case .trailMint: L10n.content("민트 리본")
+        case .trailEmber: L10n.content("불씨")
+        case .trailPrism: L10n.content("프리즘")
         }
     }
 
@@ -37,16 +37,16 @@ enum ShopProduct: String, CaseIterable, Identifiable {
 
     fileprivate var subtitle: String {
         switch self {
-        case .swap: "다음 차례의 블록을 한 번 바꿔요."
-        case .bomb: "게임 중 폭탄을 한 번 사용해요."
-        case .robot: "기본 픽셀 캐릭터"
-        case .cat: "고양이 캐릭터로 바꿔요."
-        case .slime: "슬라임 캐릭터로 바꿔요."
-        case .secretTheme: "새 배경과 숨겨진 챌린지 10개가 열려요."
-        case .trailWhite: "지금 쓰는 얇고 부드러운 흰 선"
-        case .trailMint: "두 가닥의 차가운 빛이 나란히 흘러요."
-        case .trailEmber: "주황빛 선 뒤로 작은 픽셀 불씨가 튀어요."
-        case .trailPrism: "분홍색에서 보라·파랑으로 번지는 선"
+        case .swap: L10n.content("다음 차례의 블록을 한 번 바꿔요.")
+        case .bomb: L10n.content("게임 중 폭탄을 한 번 사용해요.")
+        case .robot: L10n.content("기본 픽셀 캐릭터")
+        case .cat: L10n.content("고양이 캐릭터로 바꿔요.")
+        case .slime: L10n.content("슬라임 캐릭터로 바꿔요.")
+        case .secretTheme: L10n.content("새 배경과 숨겨진 챌린지 10개가 열려요.")
+        case .trailWhite: L10n.content("흰 선과 작은 불티")
+        case .trailMint: L10n.content("두 가닥의 차가운 빛이 나란히 흘러요.")
+        case .trailEmber: L10n.content("주황빛 선 뒤로 작은 픽셀 불씨가 튀어요.")
+        case .trailPrism: L10n.content("분홍색에서 보라·파랑으로 번지는 선")
         }
     }
 
@@ -109,10 +109,10 @@ struct PixelShopView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     walletCard
-                    products("소모품", number: "01", detail: "아케이드에서만 쓸 수 있어요.", items: [.swap, .bomb])
-                    products("캐릭터", number: "02", detail: "한 번 해금하면 언제든 장착할 수 있어요.", items: [.robot, .cat, .slime])
-                    products("특별 보상", number: "03", detail: "코인을 모아 숨겨진 테마를 열어 보세요.", items: [.secretTheme])
-                    products("터치 궤적", number: "04", detail: "터치 조작에서만 보여요. 해금한 스킨은 무료로 다시 장착할 수 있어요.",
+                    products(L10n.content("소모품"), number: "01", detail: L10n.content("아케이드에서만 쓸 수 있어요."), items: [.swap, .bomb])
+                    products(L10n.content("캐릭터"), number: "02", detail: L10n.content("한 번 해금하면 언제든 장착할 수 있어요."), items: [.robot, .cat, .slime])
+                    products(L10n.content("특별 보상"), number: "03", detail: L10n.content("코인으로 테마 해금"), items: [.secretTheme])
+                    products(L10n.content("터치 궤적"), number: "04", detail: L10n.content("터치 조작에서만 보여요. 해금한 스킨은 무료로 다시 장착할 수 있어요."),
                              items: [.trailWhite, .trailMint, .trailEmber, .trailPrism])
                 }
                 .padding(.horizontal, 18)
@@ -133,12 +133,7 @@ struct PixelShopView: View {
     private var header: some View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
-                Text("PIXEL SUPPLY")
-                    .font(.system(size: 9, weight: .black, design: .monospaced))
-                    .tracking(2.3)
-                    .foregroundStyle(gold)
-                    .accessibilityHidden(true)
-                Text("코인 상점")
+                Text(L10n.content("코인 상점"))
                     .font(.system(.title2, design: .monospaced, weight: .heavy))
                     .accessibilityAddTraits(.isHeader)
             }
@@ -152,7 +147,7 @@ struct PixelShopView: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("상점 닫기")
+            .accessibilityLabel(L10n.content("상점 닫기"))
             .accessibilityIdentifier("shop-close")
         }
         .frame(maxWidth: 429)
@@ -169,7 +164,7 @@ struct PixelShopView: View {
             .frame(width: 48, height: 48)
             .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
-                Text("보유 코인").font(.system(.footnote, design: .monospaced, weight: .semibold))
+                Text(L10n.content("보유 코인")).font(.system(.footnote, design: .monospaced, weight: .semibold))
                     .foregroundStyle(secondary)
                 Text(wallet.coins.formatted())
                     .font(.system(.title, design: .monospaced, weight: .black))
@@ -177,14 +172,6 @@ struct PixelShopView: View {
                     .lineLimit(1).minimumScaleFactor(0.65).monospacedDigit()
             }
             Spacer(minLength: 0)
-            VStack(alignment: .trailing, spacing: 3) {
-                Text("GAME TOKENS")
-                Text("게임에서 획득")
-            }
-            .font(.system(size: 9, weight: .semibold, design: .monospaced))
-            .foregroundStyle(secondary)
-            .multilineTextAlignment(.trailing)
-            .accessibilityHidden(true)
         }
         .padding(13)
         .background(PixelCorner(step: 3).fill(gold.opacity(0.055)))
@@ -263,7 +250,7 @@ struct PixelShopView: View {
                 Text(item.subtitle).font(.caption2).foregroundStyle(secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 if let count = inventory(for: item) {
-                    Text("보유 \(count)개")
+                    Text(L10n.content("보유 %lld개", Int64(count)))
                         .font(.system(.caption2, design: .monospaced, weight: .semibold))
                         .foregroundStyle(item.tint)
                 }
@@ -311,10 +298,10 @@ struct PixelShopView: View {
         switch state {
         case .buy: visual = (item.price.formatted(), "circle.hexagongrid.fill")
         case .insufficient: visual = (item.price.formatted(), "lock.fill")
-        case .equip: visual = ("장착", "plus")
-        case .equipped: visual = ("장착 중", "checkmark")
-        case .themeOn: visual = ("적용", "sparkle")
-        case .themeOff: visual = ("기본 테마로", "arrow.uturn.backward")
+        case .equip: visual = (L10n.content("장착"), "plus")
+        case .equipped: visual = (L10n.content("장착 중"), "checkmark")
+        case .themeOn: visual = (L10n.content("적용"), "sparkle")
+        case .themeOff: visual = (L10n.content("기본 테마로"), "arrow.uturn.backward")
         }
         let unavailable = state == .insufficient || state == .equipped
         return Button { onSelect(item) } label: {
@@ -324,7 +311,7 @@ struct PixelShopView: View {
                     Text(visual.title).font(.system(.caption, design: .monospaced, weight: .heavy)).monospacedDigit()
                 }
                 if state == .insufficient {
-                    Text("코인 부족").font(.system(size: 8, weight: .semibold))
+                    Text(L10n.content("코인 부족")).font(.system(size: 8, weight: .semibold))
                 }
             }
             .padding(.horizontal, 8)
@@ -342,12 +329,12 @@ struct PixelShopView: View {
 
     private func accessibilityAction(_ item: ShopProduct, state: ActionState) -> String {
         switch state {
-        case .buy: "\(item.title) 구매, \(item.price)코인"
-        case .insufficient: "\(item.title), \(item.price)코인 필요. 코인 부족"
-        case .equip: "\(item.title) 장착"
-        case .equipped: "\(item.title) 장착 중"
-        case .themeOn: "히든 테마 적용"
-        case .themeOff: "기본 테마로 변경"
+        case .buy: L10n.content("%@ 구매, %lld코인", item.title, Int64(item.price))
+        case .insufficient: L10n.content("%@, %lld코인 필요. 코인 부족", item.title, Int64(item.price))
+        case .equip: L10n.content("%@ 장착", item.title)
+        case .equipped: L10n.content("%@ 장착 중", item.title)
+        case .themeOn: L10n.content("히든 테마 적용")
+        case .themeOff: L10n.content("기본 테마로 변경")
         }
     }
 }

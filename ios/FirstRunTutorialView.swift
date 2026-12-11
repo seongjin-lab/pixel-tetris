@@ -23,16 +23,16 @@ struct FirstRunTutorialView: View {
                 .aspectRatio(344.0 / 188.0, contentMode: .fit)
                 .clipShape(rim)
                 .accessibilityHidden(true)
-            Text("첫 판 시작하기")
+            Text(L10n.content("첫 판 시작하기"))
                 .font(.system(.title2, design: .monospaced, weight: .black))
                 .foregroundStyle(ArcadeSkin.ink)
                 .accessibilityAddTraits(.isHeader)
-            Text("블록 하나로 이동, 회전, 낙하를 연습해요. 연습 블록을 떨어뜨리면 같은 판에서 바로 클래식이 시작돼요.")
+            Text(L10n.content("이동, 회전, 낙하를 연습해 한 줄을 지우세요. 그 판에서 바로 클래식을 이어가요."))
                 .font(.subheadline)
                 .foregroundStyle(ArcadeSkin.ink.opacity(0.83))
                 .fixedSize(horizontal: false, vertical: true)
             Button(action: start) {
-                Label("조작 연습하기", systemImage: "play.fill")
+                Label(L10n.content("조작 연습하기"), systemImage: "play.fill")
                     .font(.system(.headline, design: .monospaced, weight: .heavy))
                     .padding(.horizontal, 12)
                     .frame(maxWidth: .infinity, minHeight: 48)
@@ -42,7 +42,7 @@ struct FirstRunTutorialView: View {
             .buttonStyle(PixelButton())
             .accessibilityIdentifier("tutorial-start")
             Button(action: skip) {
-                Text("건너뛰고 클래식 시작")
+                Text(L10n.content("건너뛰고 클래식 시작"))
                     .font(.system(.subheadline, weight: .semibold))
                     .foregroundStyle(ArcadeSkin.ink.opacity(0.81))
                     .frame(maxWidth: .infinity, minHeight: 44)
@@ -79,7 +79,7 @@ struct FirstRunLessonBar: View {
             }
             Spacer(minLength: 3)
             if lesson.needsGesture {
-                Button("건너뛰기", action: skip)
+                Button(L10n.content("건너뛰기"), action: skip)
                     .font(.caption2.weight(.semibold))
                     .foregroundStyle(ArcadeSkin.color(0x80ebcf))
                     .padding(.horizontal, 3)
@@ -116,7 +116,7 @@ struct TutorialGestureHint: View {
             }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("조작 안내. \(lesson.hint)")
+        .accessibilityLabel(L10n.content("조작 안내. %@", lesson.hint))
         .accessibilityIdentifier("tutorial-gesture-hint")
         .allowsHitTesting(false)
     }

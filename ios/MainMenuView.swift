@@ -19,80 +19,78 @@ struct MainMenuView: View {
     private let line = ArcadeSkin.color(0x46334f)
 
     var body: some View {
-        ScrollView {
-            VStack(spacing: 14) {
-                header
-                hero
-                sectionHeading
-                modeCard(number: "01", title: "클래식", subtitle: "일곱 가지 블록, 정통 테트리스",
-                         best: classicBest, saved: hasClassicSave, tint: mint,
-                         start: "start", resume: "resume")
-                modeCard(number: "02", title: "아케이드", subtitle: "30가지 모양, 폭탄과 모래",
-                         best: arcadeBest, saved: hasArcadeSave, tint: ArcadeSkin.amber,
-                         start: "startMix", resume: "resumeMix")
-                challengeCard
-                versusCard
-                helpButton
+        VStack(spacing: 8) {
+            header
+                .frame(maxWidth: 456)
+                .padding(.horizontal, 18)
+                .padding(.top, 5)
+            ScrollView {
+                VStack(spacing: 14) {
+                    hero
+                    sectionHeading
+                    modeCard(number: "01", title: L10n.home("클래식"), subtitle: L10n.home("기본 블록 7종"),
+                             best: classicBest, saved: hasClassicSave, tint: mint,
+                             start: "start", resume: "resume")
+                    modeCard(number: "02", title: L10n.home("아케이드"), subtitle: L10n.home("블록 30종 · 폭탄과 모래"),
+                             best: arcadeBest, saved: hasArcadeSave, tint: ArcadeSkin.amber,
+                             start: "startMix", resume: "resumeMix")
+                    challengeCard
+                    versusCard
+                }
+                .frame(maxWidth: 456)
+                .padding(.horizontal, 18)
+                .padding(.top, 6)
+                .padding(.bottom, 22)
+                .frame(maxWidth: .infinity)
             }
-            .frame(maxWidth: 456)
-            .padding(.horizontal, 18)
-            .padding(.top, 5)
-            .padding(.bottom, 22)
-            .frame(maxWidth: .infinity)
+            .scrollIndicators(.hidden)
+            .accessibilityIdentifier("home-screen")
         }
-        .scrollIndicators(.hidden)
+        .frame(maxWidth: .infinity)
         .background {
             LinearGradient(colors: [ArcadeSkin.color(0x1c1229), ArcadeSkin.color(0x110d17), ArcadeSkin.color(0x130e1e)],
                            startPoint: .top, endPoint: .bottom)
                 .ignoresSafeArea()
         }
         .foregroundStyle(ArcadeSkin.ink)
-        .accessibilityIdentifier("home-screen")
     }
 
     private var header: some View {
-        HStack {
-            HStack(spacing: 9) {
-                Image(systemName: "square.grid.2x2.fill")
-                    .font(.system(size: 12, weight: .heavy))
-                    .foregroundStyle(mint)
-                Text("PIXEL ARCADE")
-                    .font(.system(size: 11, weight: .heavy, design: .monospaced))
-                    .tracking(2)
-                    .foregroundStyle(ArcadeSkin.ink.opacity(0.88))
+        HStack(spacing: 7) {
+            HStack(spacing: 7) {
+                CoinTileMark().frame(width: 17, height: 17).accessibilityHidden(true)
+                Text(coins, format: .number)
+                    .font(.system(size: 15, weight: .heavy, design: .monospaced))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
             }
-            .accessibilityHidden(true)
-            Spacer(minLength: 4)
-            Button(action: onShop) {
-                HStack(spacing: 5) {
-                    CoinTileMark().frame(width: 17, height: 17).accessibilityHidden(true)
-                    Text(coins, format: .number).monospacedDigit()
-                        .foregroundStyle(ArcadeSkin.amber)
-                    Text("상점")
-                        .foregroundStyle(ArcadeSkin.ink)
-                }
-                .font(.system(size: 12, weight: .heavy, design: .monospaced))
-                .lineLimit(1)
-                .minimumScaleFactor(0.75)
-                .padding(.horizontal, 9)
-                .frame(minHeight: 44)
-                .background { PixelCorner(step: 2).fill(ArcadeSkin.color(0x211730)) }
-                .overlay { PixelCorner(step: 2).strokeBorder(ArcadeSkin.amber.opacity(0.55), lineWidth: 1) }
+            .foregroundStyle(ArcadeSkin.amber)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(L10n.home("보유 코인 %lld", Int64(coins)))
+            .accessibilityIdentifier("home-coins")
+            Spacer(minLength: 0)
+            HStack(spacing: 5) {
+                headerButton("storefront", label: L10n.home("상점"), id: "home-shop", tint: ArcadeSkin.amber, action: onShop)
+                headerButton("book.closed", label: L10n.home("게임 방법"), id: "home-help", tint: ArcadeSkin.lilac, action: onHelp)
+                headerButton("gearshape", label: L10n.home("환경설정"), id: "home-settings", tint: ArcadeSkin.ink, action: onSettings)
             }
-            .buttonStyle(HomePressStyle())
-            .accessibilityLabel("상점, 보유 코인 \(coins)")
-            .accessibilityIdentifier("home-shop")
-            Button(action: onSettings) {
-                Image(systemName: "gearshape")
-                    .font(.system(size: 18, weight: .semibold))
-                    .frame(width: 44, height: 44)
-                    .background { PixelCorner(step: 2).fill(ArcadeSkin.color(0x211730)) }
-                    .overlay { PixelCorner(step: 2).strokeBorder(line, lineWidth: 1) }
-            }
-            .buttonStyle(HomePressStyle())
-            .accessibilityLabel("환경설정")
-            .accessibilityIdentifier("home-settings")
         }
+    }
+
+    private func headerButton(_ icon: String, label: String, id: String, tint: Color,
+                              action: @escaping () -> Void) -> some View {
+        let tile = PixelCorner(step: 2)
+        return Button(action: action) {
+            Image(systemName: icon)
+                .font(.system(size: 18, weight: .semibold))
+                .foregroundStyle(tint)
+                .frame(width: 44, height: 44)
+                .background { tile.fill(ArcadeSkin.color(0x211730)) }
+                .overlay { tile.strokeBorder(line, lineWidth: 1).allowsHitTesting(false) }
+        }
+        .buttonStyle(HomePressStyle())
+        .accessibilityLabel(label)
+        .accessibilityIdentifier(id)
     }
 
     private var hero: some View {
@@ -102,21 +100,16 @@ struct MainMenuView: View {
             .clipShape(PixelCorner(step: 4))
             .overlay { PixelCorner(step: 4).strokeBorder(ArcadeSkin.color(0x74528b), lineWidth: 1) }
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("픽셀 테트리스")
+            .accessibilityLabel(L10n.home("픽셀 테트리스"))
             .accessibilityAddTraits(.isHeader)
     }
 
     private var sectionHeading: some View {
         HStack(spacing: 10) {
-            Text("게임 모드")
+            Text(L10n.home("게임 모드"))
                 .font(.system(.headline, design: .monospaced, weight: .heavy))
                 .accessibilityAddTraits(.isHeader)
             Rectangle().fill(line).frame(height: 1).accessibilityHidden(true)
-            Text("01 / 04")
-                .font(.system(size: 10, weight: .semibold, design: .monospaced))
-                .tracking(1)
-                .foregroundStyle(secondary)
-                .accessibilityHidden(true)
         }
         .padding(.top, 4)
         .padding(.bottom, -2)
@@ -142,7 +135,7 @@ struct MainMenuView: View {
                 }
                 Spacer(minLength: 3)
                 VStack(alignment: .trailing, spacing: 4) {
-                    Text("최고 기록")
+                    Text(L10n.home("최고 기록"))
                         .font(.system(size: 9, weight: .semibold))
                         .foregroundStyle(secondary)
                     Text(best, format: .number)
@@ -156,10 +149,10 @@ struct MainMenuView: View {
             }
 
             HStack(spacing: 8) {
-                actionButton(saved ? "이어하기" : "새 게임", icon: "play.fill",
+                actionButton(saved ? L10n.home("이어하기") : L10n.home("새 게임"), icon: "play.fill",
                              command: saved ? resume : start, tint: tint, primary: true, mode: title)
                 if saved {
-                    actionButton("새 게임", icon: "plus", command: start, tint: tint, primary: false, mode: title)
+                    actionButton(L10n.home("새 게임"), icon: "plus", command: start, tint: tint, primary: false, mode: title)
                 }
             }
         }
@@ -202,8 +195,8 @@ struct MainMenuView: View {
                     .foregroundStyle(tint)
                     .background { PixelCorner(step: 2).fill(tint.opacity(0.13)) }
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("챌린지").font(.headline.weight(.heavy))
-                    Text("미리 쌓인 판 · 3개 테마 · 30개 스테이지")
+                    Text(L10n.home("챌린지")).font(.headline.weight(.heavy))
+                    Text(L10n.home("3개 테마 · 30개 스테이지"))
                         .font(.footnote)
                         .foregroundStyle(secondary)
                 }
@@ -229,8 +222,8 @@ struct MainMenuView: View {
                     .foregroundStyle(mint)
                     .background { PixelCorner(step: 2).fill(mint.opacity(0.13)) }
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("클래식 1:1").font(.headline.weight(.heavy))
-                    Text("실시간 대전 · 상대에게 철갑 줄 보내기").font(.footnote)
+                    Text(L10n.home("클래식 1:1")).font(.headline.weight(.heavy))
+                    Text(L10n.home("실시간 대전")).font(.footnote)
                         .foregroundStyle(secondary)
                 }
                 Spacer(minLength: 6)
@@ -243,28 +236,6 @@ struct MainMenuView: View {
         }
         .buttonStyle(HomePressStyle())
         .accessibilityIdentifier("home-versus")
-    }
-
-    private var helpButton: some View {
-        Button(action: onHelp) {
-            HStack(spacing: 10) {
-                Image(systemName: "book.closed")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(ArcadeSkin.lilac)
-                Text("게임 방법")
-                    .font(.system(.subheadline, design: .default, weight: .semibold))
-                Spacer()
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 11, weight: .bold))
-                    .foregroundStyle(secondary)
-            }
-            .padding(.horizontal, 13)
-            .frame(minHeight: 47)
-            .background { PixelCorner(step: 2).fill(ArcadeSkin.color(0x1b1326)) }
-            .overlay { PixelCorner(step: 2).strokeBorder(line, lineWidth: 1) }
-        }
-        .buttonStyle(HomePressStyle())
-        .accessibilityIdentifier("home-help")
     }
 }
 
@@ -369,10 +340,6 @@ struct PixelHeroArtwork: View {
         lettering(c, "PIXEL", x: 18, y: 61, scale: 3, shadow: 0x36535c, ink: 0x95efdd)
         lettering(c, "TETRIS", x: 18, y: 91, scale: 4, shadow: 0x6c4386, ink: 0xfff1fc)
 
-        let label = Text("블록을 쌓는 두 가지 방법")
-            .font(.system(size: 10, weight: .semibold))
-            .foregroundStyle(color(0xe4caeb))
-        c.draw(label, at: CGPoint(x: 19, y: 137), anchor: .leading)
         rect(c, 19, 159, 100, 1, color(0x7c6092).opacity(0.74))
         for (index, shade) in [0x80ebcf,0xcc9df9,0xffbd62,0xe77b94].enumerated() {
             rect(c, 19 + index*8, 164, 5, 3, color(shade))

@@ -5,22 +5,22 @@ enum VersusOutcome: Equatable {
 
     var title: String {
         switch self {
-        case .win, .opponentForfeitWin: "승리"
-        case .loss: "패배"
-        case .draw: "무승부"
-        case .forfeit: "대전 포기"
-        case .disconnected: "대전 연결 종료"
+        case .win, .opponentForfeitWin: L10n.game("승리")
+        case .loss: L10n.game("패배")
+        case .draw: L10n.game("무승부")
+        case .forfeit: L10n.game("대전 포기")
+        case .disconnected: L10n.game("대전 연결 종료")
         }
     }
 
     var message: String {
         switch self {
-        case .win: "상대 판에 새 블록이 들어갈 공간이 없어요."
-        case .opponentForfeitWin: "상대가 이 대전을 포기했어요."
-        case .loss: "내 판에 블록이 너무 높게 쌓였어요."
-        case .draw: "두 판 모두 더 진행할 수 없어요."
-        case .forfeit: "이 대전에서 나왔어요."
-        case .disconnected: "상대와 연결이 끊어졌어요. 로비에서 다시 매칭할 수 있어요."
+        case .win: L10n.game("상대 판에 새 블록이 들어갈 공간이 없어요.")
+        case .opponentForfeitWin: L10n.game("상대가 이 대전을 포기했어요.")
+        case .loss: L10n.game("내 판에 블록이 너무 높게 쌓였어요.")
+        case .draw: L10n.game("두 판 모두 더 진행할 수 없어요.")
+        case .forfeit: L10n.game("이 대전에서 나왔어요.")
+        case .disconnected: L10n.game("상대와 연결이 끊어졌어요. 로비에서 다시 매칭할 수 있어요.")
         }
     }
 }
@@ -43,7 +43,7 @@ struct VersusLobbyView: View {
                             .background { PixelCorner(step: 2).fill(ArcadeSkin.key) }
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("메인 화면")
+                    .accessibilityLabel(L10n.game("메인 화면"))
                     .accessibilityIdentifier("versus-lobby-back")
                     Spacer()
                     Text("GAME CENTER")
@@ -54,18 +54,18 @@ struct VersusLobbyView: View {
                 VStack(alignment: .leading, spacing: 12) {
                     HStack(spacing: 12) {
                         duelIcon
-                        Text("클래식 1:1")
+                        Text(L10n.game("클래식 1:1"))
                             .font(.system(.largeTitle, design: .monospaced, weight: .black))
                             .lineLimit(1)
                             .minimumScaleFactor(0.68)
                             .accessibilityAddTraits(.isHeader)
                     }
-                    Text("1줄을 지울 때마다 상대 판 바닥에 지울 수 없는 철갑 줄이 1줄 쌓여요. 먼저 판이 넘치는 쪽이 져요.")
+                    Text(L10n.game("1줄을 지울 때마다 상대 판 바닥에 지울 수 없는 철갑 줄이 1줄 쌓여요. 먼저 판이 넘치는 쪽이 져요."))
                         .font(.subheadline)
                         .foregroundStyle(ArcadeSkin.ink.opacity(0.8))
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("versus-rules")
-                    Text("두 사람의 블록 순서는 같고, 상점 아이템은 사용할 수 없어요.")
+                    Text(L10n.game("두 사람의 블록 순서는 같고, 상점 아이템은 사용할 수 없어요."))
                         .font(.footnote)
                         .foregroundStyle(ArcadeSkin.ink.opacity(0.68))
                         .fixedSize(horizontal: false, vertical: true)
@@ -81,7 +81,7 @@ struct VersusLobbyView: View {
                         } else {
                             Image(systemName: "person.2.fill")
                         }
-                        Text(isSearching ? "상대 찾는 중" : "친구 초대 / 자동 매칭")
+                        Text(isSearching ? L10n.game("상대 찾는 중") : L10n.game("친구 초대 / 자동 매칭"))
                     }
                     .font(.subheadline.weight(.heavy))
                     .foregroundStyle(ArcadeSkin.backdrop)
@@ -132,7 +132,7 @@ struct VersusOpponentMap: View {
 
     var body: some View {
         VStack(spacing: 5) {
-            Text(name.isEmpty ? "상대" : name)
+            Text(name.isEmpty ? L10n.game("상대") : name)
                 .font(.system(size: 10, weight: .heavy))
                 .lineLimit(1)
                 .truncationMode(.tail)
@@ -153,12 +153,12 @@ struct VersusOpponentMap: View {
             .padding(2)
             .background(ArcadeSkin.well)
             .overlay { Rectangle().strokeBorder(ArcadeSkin.seam.opacity(0.55), lineWidth: 1) }
-            Text("\\(lines)줄")
+            Text(L10n.game("%lld줄", Int64(lines)))
                 .font(.system(size: 10, weight: .semibold, design: .monospaced))
                 .foregroundStyle(ArcadeSkin.lilac)
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("상대 게임판, 지운 줄 \\(lines)")
+        .accessibilityLabel(L10n.game("상대 게임판, 지운 줄 %lld", Int64(lines)))
         .accessibilityIdentifier("versus-opponent-board")
     }
 }

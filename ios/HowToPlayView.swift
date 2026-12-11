@@ -9,7 +9,7 @@ struct HowToPlayView: View {
             goal
             if let onPractice {
                 Button(action: onPractice) {
-                    Label("튜토리얼 다시 연습", systemImage: "hand.draw")
+                    Label(L10n.content("튜토리얼 다시 연습"), systemImage: "hand.draw")
                         .font(.subheadline.weight(.heavy))
                         .foregroundStyle(ArcadeSkin.color(0x80ebcf))
                         .frame(maxWidth: .infinity, minHeight: 44)
@@ -18,42 +18,42 @@ struct HowToPlayView: View {
                 .buttonStyle(PixelButton())
                 .accessibilityIdentifier("help-tutorial")
             }
-            section("손가락 조작", icon: "hand.tap", tint: ArcadeSkin.lilac, id: "help-controls") {
-                entry("탭", detail: "블록을 돌려요.", icon: "arrow.clockwise", tint: ArcadeSkin.lilac)
+            section(L10n.content("손가락 조작"), icon: "hand.tap", tint: ArcadeSkin.lilac, id: "help-controls") {
+                entry(L10n.content("탭"), detail: L10n.content("블록을 돌려요."), icon: "arrow.clockwise", tint: ArcadeSkin.lilac)
                 separator
-                entry("좌우로 밀기", detail: "블록을 좌우로 옮겨요.", icon: "arrow.left.and.right", tint: ArcadeSkin.lilac)
+                entry(L10n.content("좌우로 밀기"), detail: L10n.content("블록을 좌우로 옮겨요."), icon: "arrow.left.and.right", tint: ArcadeSkin.lilac)
                 separator
-                entry("아래로 천천히 밀기", detail: "블록을 한 칸 내려요.", icon: "arrow.down", tint: ArcadeSkin.lilac)
+                entry(L10n.content("아래로 천천히 밀기"), detail: L10n.content("블록을 한 칸 내려요."), icon: "arrow.down", tint: ArcadeSkin.lilac)
                 separator
-                entry("아래로 빠르게 쓸기", detail: "블록을 바로 떨어뜨려요.", icon: "bolt.fill", tint: ArcadeSkin.lilac)
+                entry(L10n.content("아래로 빠르게 쓸기"), detail: L10n.content("블록을 바로 떨어뜨려요."), icon: "bolt.fill", tint: ArcadeSkin.lilac)
             }
-            Text("게임판뿐 아니라 오른쪽 점수판과 아래 터치 영역에서도 조작할 수 있어요.")
+            Text(L10n.content("게임판뿐 아니라 오른쪽 점수판과 아래 터치 영역에서도 조작할 수 있어요."))
                 .font(.footnote)
                 .foregroundStyle(ArcadeSkin.ink.opacity(0.76))
                 .fixedSize(horizontal: false, vertical: true)
 
 
-            section("블루투스 게임패드", icon: "gamecontroller.fill", tint: ArcadeSkin.lilac, id: "help-gamepad") {
-                entry("아이폰과 연결하면 바로 사용", detail: "방향키나 왼쪽 스틱으로 좌우 이동·하강, 아래쪽 버튼(A·×)으로 회전, 오른쪽 버튼(B·○) 또는 오른쪽 범퍼로 즉시 낙하해요.", icon: "gamecontroller", tint: ArcadeSkin.lilac)
+            section(L10n.content("블루투스 게임패드"), icon: "gamecontroller.fill", tint: ArcadeSkin.lilac, id: "help-gamepad") {
+                entry(L10n.content("아이폰과 연결하면 바로 사용"), detail: L10n.content("방향키나 왼쪽 스틱으로 좌우 이동·하강, 아래쪽 버튼(A·×)으로 회전, 오른쪽 버튼(B·○) 또는 오른쪽 범퍼로 즉시 낙하해요."), icon: "gamecontroller", tint: ArcadeSkin.lilac)
             }
 
-            section("모드 선택", icon: "square.grid.2x2", tint: ArcadeSkin.lilac, id: "help-modes") {
-                entry("클래식", detail: "기본 블록 7가지로 줄을 쌓고 지워요.", icon: "square.grid.2x2.fill", tint: ArcadeSkin.lilac)
+            section(L10n.content("모드 선택"), icon: "square.grid.2x2", tint: ArcadeSkin.lilac, id: "help-modes") {
+                entry(L10n.content("클래식"), detail: L10n.content("기본 블록 7가지로 줄을 쌓고 지워요."), icon: "square.grid.2x2.fill", tint: ArcadeSkin.lilac)
                 separator
-                entry("아케이드", detail: "한 칸부터 다섯 칸까지의 모양과 2×3 블록이 같은 확률로 나와요. 가끔 폭탄이나 모래 효과도 붙어요.", icon: "sparkles", tint: ArcadeSkin.amber)
+                entry(L10n.content("아케이드"), detail: L10n.content("한 칸부터 다섯 칸까지의 모양과 2×3 블록이 같은 확률로 나와요. 가끔 폭탄이나 모래 효과도 붙어요."), icon: "sparkles", tint: ArcadeSkin.amber)
                 separator
-                entry("챌린지", detail: "이미 블록이 놓인 판에서 시작해요. 주어진 블록으로 목표 줄 수를 지우면 다음 스테이지가 열려요. 테마마다 시작 속도가 다르고, 단계가 올라갈수록 블록이 빨리 내려와요.", icon: "flag.checkered", tint: ArcadeSkin.color(0x9ddaef))
+                entry(L10n.content("챌린지"), detail: L10n.content("이미 블록이 놓인 판에서 시작해요. 주어진 블록으로 목표 줄 수를 지우면 다음 스테이지가 열려요. 테마마다 시작 속도가 다르고, 단계가 올라갈수록 블록이 빨리 내려와요."), icon: "flag.checkered", tint: ArcadeSkin.color(0x9ddaef))
             }
-            section("코인과 상점", icon: "centsign.circle.fill", tint: ArcadeSkin.amber, id: "help-shop") {
-                entry("코인 획득", detail: "클래식·아케이드는 코인이 박힌 줄을 지우면 코인을 얻어요. 한 판에 나오는 개수는 정해져 있어요. 챌린지는 스테이지 첫 클리어 때 보상을 받아요.", icon: "centsign.circle.fill", tint: ArcadeSkin.amber)
+            section(L10n.content("코인과 상점"), icon: "centsign.circle.fill", tint: ArcadeSkin.amber, id: "help-shop") {
+                entry(L10n.content("코인 획득"), detail: L10n.content("클래식·아케이드는 코인이 박힌 줄을 지우면 코인을 얻어요. 한 판에 나오는 개수는 정해져 있어요. 챌린지는 스테이지 첫 클리어 때 보상을 받아요."), icon: "centsign.circle.fill", tint: ArcadeSkin.amber)
                 separator
-                entry("아이템", detail: "상점에서 산 아이템은 아케이드의 게임 화면 위쪽에서만 사용해요. 교체는 다음 블록만 바꾸고, 폭탄은 쌓인 블록을 터뜨려요.", icon: "burst.fill", tint: ArcadeSkin.amber)
+                entry(L10n.content("아이템"), detail: L10n.content("상점에서 산 아이템은 아케이드의 게임 화면 위쪽에서만 사용해요. 교체는 다음 블록만 바꾸고, 폭탄은 쌓인 블록을 터뜨려요."), icon: "burst.fill", tint: ArcadeSkin.amber)
             }
-            section("아케이드 특수 효과", icon: "sparkles", tint: ArcadeSkin.amber, id: "help-powers") {
-                entry("폭탄", detail: "폭탄이 놓인 줄을 지우면 주변 5×5칸이 터져요. 범위 안의 다른 폭탄도 이어서 터져요.",
+            section(L10n.content("아케이드 특수 효과"), icon: "sparkles", tint: ArcadeSkin.amber, id: "help-powers") {
+                entry(L10n.content("폭탄"), detail: L10n.content("폭탄이 놓인 줄을 지우면 주변 5×5칸이 터져요. 범위 안의 다른 폭탄도 이어서 터져요."),
                       icon: "burst.fill", tint: ArcadeSkin.color(0xffab88))
                 separator
-                entry("모래", detail: "조각 전체가 낱알로 풀려요. 낱알은 같은 열의 가장 아래 빈칸을 메워요. 중간에 다른 블록이 있어도 그 아래까지 가지만, 옆 열로는 안 가요.",
+                entry(L10n.content("모래"), detail: L10n.content("조각 전체가 낱알로 풀려요. 낱알은 같은 열의 가장 아래 빈칸을 메워요. 중간에 다른 블록이 있어도 그 아래까지 가지만, 옆 열로는 안 가요."),
                       icon: "circle.grid.3x3.fill", tint: ArcadeSkin.color(0xffd995))
 
             }
@@ -63,11 +63,11 @@ struct HowToPlayView: View {
 
     private var goal: some View {
         VStack(alignment: .leading, spacing: 7) {
-            Label("가로줄을 채워 점수를 얻어요", systemImage: "line.3.horizontal")
+            Label(L10n.content("가로줄을 채워 점수를 얻어요"), systemImage: "line.3.horizontal")
                 .font(.subheadline.weight(.heavy))
                 .foregroundStyle(ArcadeSkin.lilac)
                 .accessibilityAddTraits(.isHeader)
-            Text("빈칸 없이 채운 줄은 사라져요. 더 이상 새 블록이 들어갈 자리가 없으면 끝이에요. 클래식과 아케이드는 10줄마다 빨라져요. 레벨이 10에 도달해도 점수는 계속 쌓여요.")
+            Text(L10n.content("빈칸 없이 채운 줄은 사라져요. 더 이상 새 블록이 들어갈 자리가 없으면 끝이에요. 클래식과 아케이드는 10줄마다 빨라져요. 레벨이 10에 도달해도 점수는 계속 쌓여요."))
                 .font(.footnote)
                 .foregroundStyle(ArcadeSkin.ink)
                 .fixedSize(horizontal: false, vertical: true)

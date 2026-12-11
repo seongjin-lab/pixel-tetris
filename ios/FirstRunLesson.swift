@@ -30,23 +30,23 @@ enum FirstRunLesson: Int {
 
     var title: String {
         switch self {
-        case .move: "오른쪽으로 한 칸"
-        case .rotate: "블록 돌리기"
-        case .lower: "한 칸 내리기"
-        case .drop: "즉시 낙하"
-        case .settling: "빈칸을 채우는 중"
-        case .complete: "첫 줄 완성!"
+        case .move: L10n.content("오른쪽으로 한 칸")
+        case .rotate: L10n.content("블록 돌리기")
+        case .lower: L10n.content("한 칸 내리기")
+        case .drop: L10n.content("즉시 낙하")
+        case .settling: L10n.content("빈칸을 채우는 중")
+        case .complete: L10n.content("첫 줄 완성!")
         }
     }
 
     var hint: String {
         switch self {
-        case .move: "오른쪽으로 밀어 아래 빈칸에 맞춰요."
-        case .rotate: "게임판을 한 번 가볍게 탭해요."
-        case .lower: "아래로 짧고 천천히 밀어보세요."
-        case .drop: "빠르게 쓸어내려 마지막 빈칸을 채워요."
-        case .settling: "블록이 들어가면 가로줄이 지워져요."
-        case .complete: "이 판에서 바로 클래식이 이어져요."
+        case .move: L10n.content("오른쪽으로 밀어 아래 빈칸에 맞춰요.")
+        case .rotate: L10n.content("게임판을 한 번 가볍게 탭해요.")
+        case .lower: L10n.content("아래로 짧고 천천히 밀어보세요.")
+        case .drop: L10n.content("빠르게 쓸어내려 마지막 빈칸을 채워요.")
+        case .settling: L10n.content("블록이 들어가면 가로줄이 지워져요.")
+        case .complete: L10n.content("이 판에서 바로 클래식이 이어져요.")
         }
     }
 }

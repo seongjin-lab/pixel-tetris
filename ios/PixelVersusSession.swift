@@ -170,7 +170,7 @@ final class PixelVersusSession: NSObject, ObservableObject {
 
     func findMatch() {
         guard phase == .idle || phase == .finished else { return }
-        reset(status: "Game Center에 연결하는 중…")
+        reset(status: L10n.game("Game Center에 연결하는 중…"))
         phase = .authenticating
         isSearching = true
         let attempt = generation
@@ -187,13 +187,13 @@ final class PixelVersusSession: NSObject, ObservableObject {
                 } else if let controller {
                     guard self.authController !== controller else { return }
                     guard let presenter = Self.topController() else {
-                        self.reset(status: "Game Center 로그인 창을 열지 못했어요.")
+                        self.reset(status: L10n.game("Game Center 로그인 창을 열지 못했어요."))
                         return
                     }
                     self.authController = controller
                     presenter.present(controller, animated: true)
                 } else if error != nil {
-                    self.reset(status: "Game Center에 로그인하지 못했어요. 다시 시도해 주세요.")
+                    self.reset(status: L10n.game("Game Center에 로그인하지 못했어요. 다시 시도해 주세요."))
                 }
             }
         }
@@ -229,7 +229,7 @@ final class PixelVersusSession: NSObject, ObservableObject {
               outcome.reportLocalLoss() else { return }
         phase = .finished
         _ = send(.init(kind: .lost), with: .reliable)
-        statusText = "대전 종료"
+        statusText = L10n.game("대전 종료")
     }
 
     private func dismissAuthenticationAndPresent() {
@@ -249,7 +249,7 @@ final class PixelVersusSession: NSObject, ObservableObject {
     private func presentMatcher(invite: GKInvite? = nil) {
         let local = GKLocalPlayer.local
         guard local.isAuthenticated, !local.isMultiplayerGamingRestricted else {
-            reset(status: "이 Game Center 계정은 멀티플레이를 이용할 수 없어요.")
+            reset(status: L10n.game("이 Game Center 계정은 멀티플레이를 이용할 수 없어요."))
             return
         }
         if !isListening {
@@ -266,12 +266,12 @@ final class PixelVersusSession: NSObject, ObservableObject {
         let controller = invite.map { GKMatchmakerViewController(invite: $0) } ??
             GKMatchmakerViewController(matchRequest: request)
         guard let controller, let presenter = Self.topController() else {
-            reset(status: "대전 상대 찾기 화면을 열지 못했어요.")
+            reset(status: L10n.game("대전 상대 찾기 화면을 열지 못했어요."))
             return
         }
         phase = .matchmaking
         isSearching = true
-        statusText = "대전 상대를 찾는 중…"
+        statusText = L10n.game("대전 상대를 찾는 중…")
         controller.matchmakerDelegate = self
         matchmaker = controller
         presenter.present(controller, animated: true)
@@ -282,7 +282,7 @@ final class PixelVersusSession: NSObject, ObservableObject {
         matchmaker = nil
         activeMatch = match
         phase = .connecting
-        statusText = "상대방과 연결하는 중…"
+        statusText = L10n.game("상대방과 연결하는 중…")
         match.delegate = self
         controller.dismiss(animated: true)
         pingConnection()
@@ -295,7 +295,7 @@ final class PixelVersusSession: NSObject, ObservableObject {
                 self.pingConnection()
             }
             guard let self, self.generation == current, self.phase == .connecting else { return }
-            self.reset(status: "상대방과 연결되지 않았어요. 다시 시도해 주세요.")
+            self.reset(status: L10n.game("상대방과 연결되지 않았어요. 다시 시도해 주세요."))
         }
     }
 
@@ -352,7 +352,7 @@ final class PixelVersusSession: NSObject, ObservableObject {
                 connectionTask = nil
                 phase = .playing
                 isSearching = false
-                statusText = "대전 중"
+                statusText = L10n.game("대전 중")
                 onEvent?(.started(seed))
             }
             return
@@ -371,7 +371,7 @@ final class PixelVersusSession: NSObject, ObservableObject {
         case .lost:
             guard outcome.reportRemoteLoss() else { return }
             phase = .finished
-            statusText = "대전 종료"
+            statusText = L10n.game("대전 종료")
             onEvent?(.opponentLost)
         default:
             break
@@ -392,7 +392,7 @@ final class PixelVersusSession: NSObject, ObservableObject {
         isSearching = false
         // Keep the opponent's name, last board and score visible on results.
         if !wasFinished {
-            statusText = forfeited ? "상대방이 나갔어요." : "상대방과 연결이 끊겼어요."
+            statusText = forfeited ? L10n.game("상대방이 나갔어요.") : L10n.game("상대방과 연결이 끊겼어요.")
         }
         if wasPlaying { onEvent?(forfeited ? .opponentForfeited : .opponentLeft) }
     }
@@ -471,7 +471,7 @@ extension PixelVersusSession: GKMatchmakerViewControllerDelegate {
     nonisolated func matchmakerViewControllerWasCancelled(_ viewController: GKMatchmakerViewController) {
         DispatchQueue.main.async { [weak self] in
             guard let self, self.matchmaker === viewController else { return }
-            self.reset(status: "대전 찾기를 취소했어요.")
+            self.reset(status: L10n.game("대전 찾기를 취소했어요."))
         }
     }
 
@@ -479,7 +479,7 @@ extension PixelVersusSession: GKMatchmakerViewControllerDelegate {
                                              didFailWithError error: Error) {
         DispatchQueue.main.async { [weak self] in
             guard let self, self.matchmaker === viewController else { return }
-            self.reset(status: "상대를 찾지 못했어요. 잠시 후 다시 시도해 주세요.")
+            self.reset(status: L10n.game("상대를 찾지 못했어요. 잠시 후 다시 시도해 주세요."))
         }
     }
 

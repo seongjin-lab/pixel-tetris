@@ -20,8 +20,8 @@ private enum ArcadeTile {
 
     static func name(_ id: Int?) -> String? {
         switch id {
-        case bomb: return "폭탄"
-        case sand: return "모래"
+        case bomb: return L10n.game("폭탄")
+        case sand: return L10n.game("모래")
         default: return nil
         }
     }
@@ -105,8 +105,17 @@ struct PixelTetrisApp: App {
 }
 
 private struct GameView: View {
-    private enum Popup {
+    private enum SoloSave: Equatable {
+        case classic, arcade
+
+        var startCommand: String { self == .classic ? "start" : "startMix" }
+        var title: String { self == .classic ? L10n.game("클래식") : L10n.game("아케이드") }
+        var slot: Int32 { self == .classic ? 0 : 1 }
+    }
+
+    private enum Popup: Equatable {
         case settings, help, paused, gameOver, challengeResult, versusLeave, versusResult
+        case replaceSavedGame(SoloSave)
     }
 
     @Environment(\.scenePhase) private var scenePhase
@@ -221,7 +230,7 @@ private struct GameView: View {
             } else if frame == nil {
                 MainMenuView(classicBest: classicBest, arcadeBest: mixBest,
                              hasClassicSave: hasSavedGame, hasArcadeSave: hasSavedMix,
-                             onAction: action, onSettings: openSettings,
+                             onAction: mainMenuAction, onSettings: openSettings,
                              onHelp: { requestedPopup = .help },
                              onChallenge: { showingChallenges = true },
                              onVersus: { showingVersus = true },
@@ -380,13 +389,13 @@ private struct GameView: View {
                     } else {
                         HStack {
                             if let challenge = frame?.challenge, let theme = challenge.theme {
-                                Text("\(theme.name) · \(challenge.number)단계")
+                                Text(L10n.game("%@ · %lld단계", theme.name, Int64(challenge.number)))
                                     .font(.system(.subheadline, design: .monospaced).weight(.heavy))
                                     .foregroundStyle(theme.tint)
                                     .lineLimit(1)
                                     .accessibilityIdentifier("challenge-current-stage")
                             } else if frame?.versus != nil {
-                                Text("클래식 1:1")
+                                Text(L10n.game("클래식 1:1"))
                                     .font(.system(.subheadline, design: .monospaced).weight(.heavy))
                                     .foregroundStyle(ArcadeSkin.color(0x81e6cc))
                                     .accessibilityIdentifier("versus-match-active")
@@ -395,12 +404,12 @@ private struct GameView: View {
                             }
                             Spacer(minLength: 0)
                             if frame?.versus != nil {
-                                iconButton("rectangle.portrait.and.arrow.right", "대전 나가기") {
+                                iconButton("rectangle.portrait.and.arrow.right", L10n.game("대전 나가기")) {
                                     requestedPopup = .versusLeave
                                 }
                                 .accessibilityIdentifier("versus-leave")
                             } else {
-                                iconButton("gearshape.fill", "환경설정") { openSettings() }
+                                iconButton("gearshape.fill", L10n.game("환경설정")) { openSettings() }
                                     .accessibilityIdentifier("hud-settings")
                                     .disabled(bombFlight != nil)
                             }
@@ -507,7 +516,7 @@ private struct GameView: View {
         case .help: requestedPopup = nil
         case .paused: action("pause")
         case .gameOver, .challengeResult: showMenu()
-        case .versusLeave: requestedPopup = nil
+        case .versusLeave, .replaceSavedGame: requestedPopup = nil
         case .versusResult: endVersusToLobby()
         }
     }
@@ -515,16 +524,32 @@ private struct GameView: View {
     @ViewBuilder
     private func popupContent(_ popup: Popup, height: CGFloat) -> some View {
         switch popup {
-        case .versusLeave:
-            popupCard("대전 나가기", icon: "rectangle.portrait.and.arrow.right", id: "versus-leave",
+        case .replaceSavedGame(let mode):
+            popupCard(L10n.game("새 게임을 시작할까요?"), icon: "exclamationmark.triangle.fill", id: "new-run",
                       close: { requestedPopup = nil }) {
-                Text("나가면 이 판을 포기해요. 대전은 일시정지되지 않아요.")
+                Text(L10n.game("새로 시작하면 저장된 %@ 판을 이어할 수 없어요.", mode.title))
                     .font(.subheadline)
-                    .foregroundStyle(ink.opacity(0.75))
-                settingsRow("계속하기", icon: "play.fill", id: "versus-continue", prominent: true) {
+                    .foregroundStyle(ink.opacity(0.84))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("new-run-message")
+                settingsRow(L10n.game("취소"), icon: "arrow.uturn.backward", id: "new-run-cancel", prominent: true) {
                     requestedPopup = nil
                 }
-                settingsRow("포기하고 나가기", icon: "rectangle.portrait.and.arrow.right", id: "versus-leave-confirm") {
+                settingsRow(L10n.game("새 게임 시작"), icon: "play.fill", id: "new-run-confirm", destructive: true) {
+                    requestedPopup = nil
+                    action(mode.startCommand)
+                }
+            }
+        case .versusLeave:
+            popupCard(L10n.game("대전 나가기"), icon: "rectangle.portrait.and.arrow.right", id: "versus-leave",
+                      close: { requestedPopup = nil }) {
+                Text(L10n.game("나가면 이 판을 포기해요. 대전은 일시정지되지 않아요."))
+                    .font(.subheadline)
+                    .foregroundStyle(ink.opacity(0.75))
+                settingsRow(L10n.game("계속하기"), icon: "play.fill", id: "versus-continue", prominent: true) {
+                    requestedPopup = nil
+                }
+                settingsRow(L10n.game("포기하고 나가기"), icon: "rectangle.portrait.and.arrow.right", id: "versus-leave-confirm") {
                     forfeitVersus()
                 }
             }
@@ -534,29 +559,29 @@ private struct GameView: View {
                           id: "versus-result") {
                     Text(outcome.message).font(.subheadline).foregroundStyle(ink.opacity(0.8))
                     if let frame {
-                        Text("내가 지운 줄 \(frame.lines) · 상대 \(versus.opponentLines)")
+                        Text(L10n.game("내가 지운 줄 %lld · 상대 %lld", Int64(frame.lines), Int64(versus.opponentLines)))
                             .font(.footnote.weight(.semibold).monospacedDigit())
                             .foregroundStyle(accent)
                     }
-                    settingsRow("로비로", icon: "arrow.uturn.backward", id: "versus-return-lobby", prominent: true) {
+                    settingsRow(L10n.game("로비로"), icon: "arrow.uturn.backward", id: "versus-return-lobby", prominent: true) {
                         endVersusToLobby()
                     }
-                    settingsRow("메인 화면", icon: "house.fill", id: "versus-return") {
+                    settingsRow(L10n.game("메인 화면"), icon: "house.fill", id: "versus-return") {
                         endVersusToLobby()
                         showingVersus = false
                     }
                 }
             }
         case .settings:
-            popupCard("환경설정", icon: "gearshape.fill", id: "settings", close: { closeSettings() }) {
-                volumeSetting("배경음", icon: "music.note", id: "settings-music-volume", value: $musicVolume)
-                volumeSetting("효과음", icon: "speaker.wave.2.fill", id: "settings-effects-volume",
+            popupCard(L10n.game("환경설정"), icon: "gearshape.fill", id: "settings", close: { closeSettings() }) {
+                volumeSetting(L10n.game("배경음"), icon: "music.note", id: "settings-music-volume", value: $musicVolume)
+                volumeSetting(L10n.game("효과음"), icon: "speaker.wave.2.fill", id: "settings-effects-volume",
                               value: Binding(get: { soundEnabled ? effectsVolume : 0 }, set: {
                     soundEnabled = $0 > 0
                     effectsVolume = $0
                 }))
                 Toggle(isOn: $hapticsEnabled) {
-                    Label("햅틱", systemImage: "waveform")
+                    Label(L10n.game("햅틱"), systemImage: "waveform")
                         .font(.system(size: 14, weight: .semibold))
                 }
                 .tint(accent)
@@ -565,7 +590,7 @@ private struct GameView: View {
                 .background { PixelCorner(step: 2).fill(ArcadeSkin.key.opacity(0.30)) }
                 .accessibilityIdentifier("settings-haptics")
                 if frame != nil {
-                    settingsRow("다시 시작", icon: "arrow.counterclockwise", id: "settings-restart") {
+                    settingsRow(L10n.game("다시 시작"), icon: "arrow.counterclockwise", id: "settings-restart") {
                         restartCurrent()
                         closeSettings(resuming: false)
                     }
@@ -576,7 +601,7 @@ private struct GameView: View {
                 }
             }
         case .help:
-            popupCard("게임 방법", icon: "questionmark.circle", id: "help", close: { requestedPopup = nil }) {
+            popupCard(L10n.game("게임 방법"), icon: "questionmark.circle", id: "help", close: { requestedPopup = nil }) {
                 ViewThatFits(in: .vertical) {
                     HowToPlayView(onPractice: practiceFromHelp).fixedSize(horizontal: false, vertical: true)
                     ScrollView {
@@ -588,8 +613,8 @@ private struct GameView: View {
                 .frame(maxHeight: min(518, max(160, height - 165)))
             }
         case .paused:
-            popupCard("일시정지", icon: "pause.fill", id: "pause") {
-                settingsRow("계속하기", icon: "play.fill", id: "pause", prominent: true) {
+            popupCard(L10n.game("일시정지"), icon: "pause.fill", id: "pause") {
+                settingsRow(L10n.game("계속하기"), icon: "play.fill", id: "pause", prominent: true) {
                     action("pause")
                 }
                 settingsRow(exitTitle, icon: "house.fill", id: "pause-menu") {
@@ -598,41 +623,41 @@ private struct GameView: View {
             }
         case .challengeResult:
             if let ended = frame?.challenge {
-                popupCard(ended.won ? "스테이지 클리어" : "다시 도전", icon: ended.won ? "flag.checkered" : "arrow.counterclockwise", id: "challenge-result") {
+                popupCard(ended.won ? L10n.game("스테이지 클리어") : L10n.game("다시 도전"), icon: ended.won ? "flag.checkered" : "arrow.counterclockwise", id: "challenge-result") {
                     ShopCompanion(kind: wallet.equipped, mood: ended.won ? .victory : .defeat, tint: ended.theme?.tint ?? accent)
                         .frame(width: 58, height: 66)
                         .frame(maxWidth: .infinity)
                     Text(ended.won && ended.nextStage == nil
-                         ? "\(ended.theme?.name ?? "") 10단계를 모두 클리어했어요."
-                         : "지운 줄 \(ended.cleared) / \(ended.target)")
+                         ? L10n.game("%@ 10단계를 모두 클리어했어요.", ended.theme?.name ?? "")
+                         : L10n.game("지운 줄 %lld / %lld", Int64(ended.cleared), Int64(ended.target)))
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(ink.opacity(0.8))
                         .padding(.vertical, 3)
                     if ended.won && stageCoinAward > 0 {
-                        Label("+\(stageCoinAward) 코인", systemImage: "centsign.circle.fill")
+                        Label(L10n.game("+%lld 코인", Int64(stageCoinAward)), systemImage: "centsign.circle.fill")
                             .font(.subheadline.weight(.heavy).monospacedDigit())
                             .foregroundStyle(gold)
                             .accessibilityIdentifier("challenge-coin-reward")
                     }
                     if ended.won, let next = ended.nextStage {
-                        settingsRow("다음 스테이지", icon: "chevron.right", id: "challenge-next", prominent: true) {
+                        settingsRow(L10n.game("다음 스테이지"), icon: "chevron.right", id: "challenge-next", prominent: true) {
                             startChallenge(next)
                         }
                     }
-                    settingsRow("다시 하기", icon: "arrow.counterclockwise", id: "challenge-retry", prominent: !ended.won) {
+                    settingsRow(L10n.game("다시 하기"), icon: "arrow.counterclockwise", id: "challenge-retry", prominent: !ended.won) {
                         startChallenge(ended.stage)
                     }
-                    settingsRow("스테이지 선택", icon: "square.grid.2x2", id: "challenge-stage-list") {
+                    settingsRow(L10n.game("스테이지 선택"), icon: "square.grid.2x2", id: "challenge-stage-list") {
                         showMenu()
                     }
                 }
             }
         case .gameOver:
             if let ended = frame {
-                popupCard("게임 종료", icon: "flag.checkered", id: "game-over") {
+                popupCard(L10n.game("게임 종료"), icon: "flag.checkered", id: "game-over") {
                     HStack {
                         VStack(alignment: .leading, spacing: 4) {
-                            Text("최종 점수")
+                            Text(L10n.game("최종 점수"))
                                 .font(.caption.weight(.semibold))
                                 .foregroundStyle(ink.opacity(0.65))
                             Text(ended.score, format: .number)
@@ -649,10 +674,10 @@ private struct GameView: View {
                     }
                     .padding(.horizontal, 4)
                     .padding(.bottom, 6)
-                    settingsRow("다시 시작", icon: "arrow.counterclockwise", id: "restart", prominent: true) {
+                    settingsRow(L10n.game("다시 시작"), icon: "arrow.counterclockwise", id: "restart", prominent: true) {
                         action("restart")
                     }
-                    settingsRow("메인 화면", icon: "house.fill", id: "game-over-menu") {
+                    settingsRow(L10n.game("메인 화면"), icon: "house.fill", id: "game-over-menu") {
                         showMenu()
                     }
                 }
@@ -687,7 +712,7 @@ private struct GameView: View {
                             .background { PixelCorner(step: 2).fill(ArcadeSkin.key.opacity(0.55)) }
                     }
                     .buttonStyle(PixelButton())
-                    .accessibilityLabel("닫기")
+                    .accessibilityLabel(L10n.game("닫기"))
                     .accessibilityIdentifier(id + "-close")
                 }
             }
@@ -738,7 +763,7 @@ private struct GameView: View {
                 Label(title, systemImage: icon)
                     .font(.system(size: 14, weight: .semibold))
                 Spacer()
-                Text(value.wrappedValue == 0 ? "끔" : "\(Int((value.wrappedValue * 100).rounded()))%")
+                Text(value.wrappedValue == 0 ? L10n.game("끔") : "\(Int((value.wrappedValue * 100).rounded()))%")
                     .font(.system(size: 12, weight: .bold, design: .monospaced))
                     .foregroundStyle(accent)
             }
@@ -754,9 +779,11 @@ private struct GameView: View {
     }
 
     private func settingsRow(_ label: String, icon: String, detail: String? = nil,
-                             id: String, prominent: Bool = false, action: @escaping () -> Void) -> some View {
+                             id: String, prominent: Bool = false, destructive: Bool = false,
+                             action: @escaping () -> Void) -> some View {
         let shape = PixelCorner(step: 2)
-        return Button(action: action) {
+        let warning = ArcadeSkin.color(0xffa297)
+        return Button(role: destructive ? .destructive : nil, action: action) {
             HStack(spacing: 8) {
                 Label(label, systemImage: icon)
                     .labelStyle(.titleAndIcon)
@@ -770,11 +797,14 @@ private struct GameView: View {
                 }
             }
             .font(.system(size: 14, weight: .semibold, design: .monospaced))
-            .foregroundStyle(prominent ? backdrop : ink)
+            .foregroundStyle(destructive ? warning : (prominent ? backdrop : ink))
             .padding(.horizontal, 9)
             .frame(minHeight: 44)
-            .background { shape.fill(prominent ? accent : ArcadeSkin.key.opacity(0.55)) }
-            .overlay { shape.strokeBorder(prominent ? accent : frameColor, lineWidth: 1).allowsHitTesting(false) }
+            .background { shape.fill(destructive ? warning.opacity(0.09) : (prominent ? accent : ArcadeSkin.key.opacity(0.55))) }
+            .overlay {
+                shape.strokeBorder(destructive ? warning.opacity(0.38) : (prominent ? accent : frameColor), lineWidth: 1)
+                    .allowsHitTesting(false)
+            }
         }
         .buttonStyle(PixelButton())
         .accessibilityValue(detail ?? "")
@@ -818,7 +848,7 @@ private struct GameView: View {
                 .allowsHitTesting(false)
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("게임판")
+        .accessibilityLabel(L10n.game("게임판"))
         .accessibilityIdentifier("arcade-board")
     }
 
@@ -921,7 +951,7 @@ private struct GameView: View {
                width: cell, height: cell)
     }
 
-    private var exitTitle: String { frame?.challenge == nil ? "메인 화면" : "스테이지 선택" }
+    private var exitTitle: String { frame?.challenge == nil ? L10n.game("메인 화면") : L10n.game("스테이지 선택") }
 
     private func startChallenge(_ stage: Int) {
         guard let theme = ChallengeTheme.theme(for: stage),
@@ -1013,7 +1043,7 @@ private struct GameView: View {
     }
 
     private func bestRecord(_ value: Int, id: String) -> some View {
-        Text("최고 기록 \(value)")
+        Text(L10n.game("최고 기록 %lld", Int64(value)))
             .font(.system(size: 12, weight: .semibold, design: .monospaced))
             .foregroundStyle(ink.opacity(0.8))
             .lineLimit(1)
@@ -1046,7 +1076,7 @@ private struct GameView: View {
                 .padding(.bottom, 4)
                 .allowsHitTesting(false)
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel("픽셀 캐릭터")
+                .accessibilityLabel(L10n.game("픽셀 캐릭터"))
                 .accessibilityAddTraits(.isImage)
                 .accessibilityIdentifier("gameplay-mascot")
             }
@@ -1061,12 +1091,12 @@ private struct GameView: View {
     private func versusHud(_ match: VersusFrame, lines: Int) -> some View {
         VStack(spacing: 6) {
             VersusOpponentMap(cells: versus.opponentCells, name: versus.opponentName, lines: versus.opponentLines)
-            Text("내 공격 \(lines)")
+            Text(L10n.game("내 공격 %lld", Int64(lines)))
                 .foregroundStyle(ArcadeSkin.color(0x81e6cc))
-            Text("철갑 대기 \(match.pending)")
+            Text(L10n.game("철갑 대기 %lld", Int64(match.pending)))
                 .foregroundStyle(match.pending == 0 ? ink.opacity(0.7) : gold)
                 .accessibilityIdentifier("versus-pending")
-            Text("철갑 \(match.armored)")
+            Text(L10n.game("철갑 %lld", Int64(match.armored)))
                 .foregroundStyle(ink.opacity(0.72))
                 .accessibilityIdentifier("versus-armored")
         }
@@ -1092,13 +1122,13 @@ private struct GameView: View {
         let tint = frame.theme?.tint ?? accent
         return VStack(alignment: .leading, spacing: 10) {
             VStack(alignment: .leading, spacing: 3) {
-                Text("목표 줄").font(.system(size: 10, weight: .semibold))
+                Text(L10n.game("목표 줄")).font(.system(size: 10, weight: .semibold))
                 Text("\(frame.cleared)/\(frame.target)")
                     .font(.system(size: 18, weight: .heavy, design: .monospaced))
                     .foregroundStyle(tint)
             }
             VStack(alignment: .leading, spacing: 3) {
-                Text("남은 블록").font(.system(size: 10, weight: .semibold))
+                Text(L10n.game("남은 블록")).font(.system(size: 10, weight: .semibold))
                 Text("\(frame.remaining)")
                     .font(.system(size: 18, weight: .heavy, design: .monospaced))
                     .foregroundStyle(tint)
@@ -1113,7 +1143,7 @@ private struct GameView: View {
 
     private func hudScore(_ score: Int) -> some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text("점수")
+            Text(L10n.game("점수"))
                 .font(.system(size: 11, weight: .semibold, design: .monospaced))
                 .foregroundStyle(ink.opacity(0.8))
             PixelNumber(value: score, color: ArcadeSkin.color(0xb8f5e8), height: 26)
@@ -1122,7 +1152,7 @@ private struct GameView: View {
         .padding(.horizontal, 5)
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("점수 \(score)")
+        .accessibilityLabel(L10n.game("점수 %lld", Int64(score)))
         .accessibilityIdentifier("hud-점수")
     }
 
@@ -1137,7 +1167,7 @@ private struct GameView: View {
                 if isMax {
                     Text("LV").font(.system(size: 9, weight: .bold, design: .monospaced))
                 } else {
-                    Text("레벨").font(.system(size: 10, weight: .semibold))
+                    Text(L10n.game("레벨")).font(.system(size: 10, weight: .semibold))
                 }
                 Spacer(minLength: 0)
                 PixelNumber(value: current.level, color: tint, height: 12, alignment: .trailing)
@@ -1158,7 +1188,7 @@ private struct GameView: View {
             }
             .frame(height: 5)
             if !isMax {
-                Text("다음까지 \(remaining)줄")
+                Text(L10n.game("다음까지 %lld줄", Int64(remaining)))
                     .font(.system(size: 9, weight: .semibold, design: .monospaced))
                     .foregroundStyle(ink.opacity(0.75))
             }
@@ -1170,13 +1200,13 @@ private struct GameView: View {
         .background { badge.fill(tint.opacity(0.11)) }
         .overlay { badge.strokeBorder(tint.opacity(0.5), lineWidth: 1).allowsHitTesting(false) }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(isMax ? "레벨 \(current.level) MAX" : "레벨 \(current.level), 다음 레벨까지 \(remaining)줄")
+        .accessibilityLabel(isMax ? L10n.game("레벨 %lld MAX", Int64(current.level)) : L10n.game("레벨 %lld, 다음 레벨까지 %lld줄", Int64(current.level), Int64(remaining)))
         .accessibilityIdentifier("hud-level")
     }
 
     private var nextPreview: some View {
         VStack(spacing: 3) {
-            Text(ArcadeTile.name(frame?.nextPower) ?? "다음")
+            Text(ArcadeTile.name(frame?.nextPower) ?? L10n.game("다음"))
                 .font(.system(size: 11, weight: .semibold, design: .monospaced))
             Canvas { context, size in
                 guard let frame else { return }
@@ -1201,7 +1231,7 @@ private struct GameView: View {
         .frame(height: 56)
         .background { PixelCorner(step: 2).fill(well) }
         .overlay { PixelCorner(step: 2).strokeBorder(frameColor, lineWidth: 1) }
-        .accessibilityLabel(ArcadeTile.name(frame?.nextPower).map { "다음 블록: \($0)" } ?? "다음 블록")
+        .accessibilityLabel(ArcadeTile.name(frame?.nextPower).map { L10n.game("다음 블록: %@", $0) } ?? L10n.game("다음 블록"))
     }
 
     private var footer: some View {
@@ -1213,14 +1243,14 @@ private struct GameView: View {
             } else if let frame, frame.comboPoints > 0 || frame.multi > 1 {
                 HStack(spacing: 8) {
                     if frame.comboPoints > 0 {
-                        reward("\(frame.combo) 콤보", frame.comboPoints, accent, bright: frame.bright)
+                        reward(L10n.game("%lld 콤보", Int64(frame.combo)), frame.comboPoints, accent, bright: frame.bright)
                     }
                     if frame.multi > 1 {
-                        reward("\(frame.multi)줄 삭제", frame.linePoints, gold, bright: frame.bright)
+                        reward(L10n.game("%lld줄 삭제", Int64(frame.multi)), frame.linePoints, gold, bright: frame.bright)
                     }
                 }
             } else {
-                Text("탭 회전  ·  좌우로 밀어 이동\n아래로 천천히 한 칸 · 빠르게 즉시 낙하")
+                Text(L10n.game("탭 회전  ·  좌우로 밀어 이동\n아래로 천천히 한 칸 · 빠르게 즉시 낙하"))
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(ink.opacity(0.72))
                     .multilineTextAlignment(.center)
@@ -1248,17 +1278,17 @@ private struct GameView: View {
     private var touchPad: some View {
         let shape = PixelCorner(step: 2.5)
         return VStack(spacing: 5) {
-            Text("터치 영역")
+            Text(L10n.game("터치 영역"))
                 .font(.system(size: 10, weight: .semibold, design: .monospaced))
                 .foregroundStyle(accent.opacity(0.8))
             if tutorialLesson == nil { footer }
             else if tutorialLesson == .complete {
-                Label("1줄 삭제", systemImage: "checkmark.circle.fill")
+                Label(L10n.game("1줄 삭제"), systemImage: "checkmark.circle.fill")
                     .font(.system(.headline, design: .monospaced, weight: .black))
                     .foregroundStyle(ArcadeSkin.color(0x80ebcf))
                     .accessibilityIdentifier("tutorial-first-line")
             } else if !tutorialHintVisible, tutorialLesson?.needsGesture == true {
-                Text("여기서 움직여보세요")
+                Text(L10n.game("여기서 움직여보세요"))
                     .font(.caption2)
                     .foregroundStyle(ink.opacity(0.70))
             }
@@ -1270,7 +1300,7 @@ private struct GameView: View {
             shape.strokeBorder(ArcadeSkin.seam.opacity(0.55), lineWidth: 1)
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("터치 영역")
+        .accessibilityLabel(L10n.game("터치 영역"))
         .accessibilityIdentifier("arcade-touch-pad")
     }
 
@@ -1328,13 +1358,13 @@ private struct GameView: View {
             .padding(.horizontal, 6)
             .frame(minHeight: 36)
             .background { PixelCorner(step: 2).fill(well) }
-            .accessibilityLabel("보유 코인 \(wallet.coins)")
+            .accessibilityLabel(L10n.game("보유 코인 %lld", Int64(wallet.coins)))
             .accessibilityIdentifier("gameplay-coin-balance")
             if frame?.mixed == true {
                 itemButton("arrow.triangle.2.circlepath", ready: frame?.itemSwapReady == true,
-                           title: "다음 블록 교체", count: wallet.swaps, command: "itemSwap", id: "gameplay-item-swap")
+                           title: L10n.game("다음 블록 교체"), count: wallet.swaps, command: "itemSwap", id: "gameplay-item-swap")
                 itemButton("burst.fill", ready: frame?.itemBombReady == true,
-                           title: "폭탄", count: wallet.bombs, command: "itemBomb", id: "gameplay-item-bomb")
+                           title: L10n.game("폭탄"), count: wallet.bombs, command: "itemBomb", id: "gameplay-item-bomb")
             }
         }
     }
@@ -1356,7 +1386,7 @@ private struct GameView: View {
         .buttonStyle(PixelButton())
         .disabled(count == 0 || !ready || !acceptsTouch)
         .accessibilityLabel(title)
-        .accessibilityValue("\(count)개")
+        .accessibilityValue(L10n.game("%lld개", Int64(count)))
         .accessibilityIdentifier(id)
     }
 
@@ -1421,6 +1451,15 @@ private struct GameView: View {
         tutorialFinished = true
     }
 
+    private func mainMenuAction(_ command: String) {
+        let mode: SoloSave? = command == "start" ? .classic : (command == "startMix" ? .arcade : nil)
+        if let mode, PTCanResume(mode.slot) != 0 {
+            requestedPopup = .replaceSavedGame(mode)
+        } else {
+            action(command)
+        }
+    }
+
     private func action(_ command: String) {
         let lesson = tutorialLesson
         if let lesson, command != "startTutorial", !lesson.allows(command) { return }
@@ -1432,7 +1471,7 @@ private struct GameView: View {
         }
         guard let result = command.withCString({ PTGame($0) }) else {
             if command == "resume" || command == "resumeMix" { refreshContinues() }
-            if requestedItem != nil { showWalletNotice("지금은 사용할 수 없어요.") }
+            if requestedItem != nil { showWalletNotice(L10n.game("지금은 사용할 수 없어요.")) }
             clock.schedule(after: PTNextTick())
             return
         }
@@ -1467,7 +1506,7 @@ private struct GameView: View {
             updateWallet { coinGain = $0.collect(run: run, total: updated.coinsEarned ?? 0, mixed: updated.mixed) }
         }
         if coinGain > 0 {
-            showWalletNotice("+\(coinGain) 코인")
+            showWalletNotice(L10n.game("+%lld 코인", Int64(coinGain)))
             let cells = (updated.coinPickups ?? []).filter { (0..<200).contains($0) }
             if !cells.isEmpty && !newRun {
                 let now = Date()

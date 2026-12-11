@@ -9,10 +9,10 @@ struct ChallengeTheme: Identifiable {
     static let secretID = 3
 
     static let all = [
-        ChallengeTheme(id: 0, name: "항구", artwork: "ChallengeHarbor", tint: ArcadeSkin.color(0x8ce3e6)),
-        ChallengeTheme(id: 1, name: "사막", artwork: "ChallengeDesert", tint: ArcadeSkin.color(0xffc080)),
-        ChallengeTheme(id: 2, name: "설원", artwork: "ChallengeSnow", tint: ArcadeSkin.color(0xb5d7ff)),
-        ChallengeTheme(id: secretID, name: "심야역", artwork: "SecretStation", tint: ArcadeSkin.color(0xdabaff))
+        ChallengeTheme(id: 0, name: L10n.content("항구"), artwork: "ChallengeHarbor", tint: ArcadeSkin.color(0x8ce3e6)),
+        ChallengeTheme(id: 1, name: L10n.content("사막"), artwork: "ChallengeDesert", tint: ArcadeSkin.color(0xffc080)),
+        ChallengeTheme(id: 2, name: L10n.content("설원"), artwork: "ChallengeSnow", tint: ArcadeSkin.color(0xb5d7ff)),
+        ChallengeTheme(id: secretID, name: L10n.content("심야역"), artwork: "SecretStation", tint: ArcadeSkin.color(0xdabaff))
     ]
     static let count = 10
 
@@ -85,9 +85,9 @@ struct ChallengeSelectView: View {
                             .background { PixelCorner(step: 2).fill(ArcadeSkin.key.opacity(0.5)) }
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel(theme == nil ? "메인 화면" : "테마 선택")
+                    .accessibilityLabel(theme == nil ? L10n.content("메인 화면") : L10n.content("테마 선택"))
                     .accessibilityIdentifier("challenge-back")
-                    Text(theme?.name ?? "챌린지")
+                    Text(theme?.name ?? L10n.content("챌린지"))
                         .font(.system(.largeTitle, weight: .heavy))
                         .accessibilityAddTraits(.isHeader)
                     Spacer(minLength: 0)
@@ -96,7 +96,7 @@ struct ChallengeSelectView: View {
                 if let theme {
                     themeBanner(theme, height: 154)
                     let cleared = ChallengeProgress.completed(progress, theme: theme.id)
-                    Text("스테이지")
+                    Text(L10n.content("스테이지"))
                         .font(.headline.weight(.heavy))
                         .accessibilityAddTraits(.isHeader)
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(minimum: 38), spacing: 8), count: 5), spacing: 8) {
@@ -104,18 +104,18 @@ struct ChallengeSelectView: View {
                             stageButton(number, cleared: cleared, theme: theme)
                         }
                     }
-                    Text("하나씩 클리어하면 다음 스테이지가 열려요.")
+                    Text(L10n.content("하나씩 클리어하면 다음 스테이지가 열려요."))
                         .font(.footnote)
                         .foregroundStyle(ArcadeSkin.ink.opacity(0.68))
                 } else {
-                    Text("미리 쌓인 블록으로 시작하는 퍼즐. 테마마다 10개의 스테이지가 있어요.")
+                    Text(L10n.content("테마마다 10개 스테이지. 블록이 쌓인 판에서 시작해요."))
                         .font(.subheadline)
                         .foregroundStyle(ArcadeSkin.ink.opacity(0.77))
                         .fixedSize(horizontal: false, vertical: true)
                     ForEach(visibleThemes) { theme in
                         Button { themeID = theme.id } label: { themeBanner(theme, height: 132) }
                             .buttonStyle(.plain)
-                            .accessibilityLabel("\(theme.name), 10개 중 \(ChallengeProgress.completed(progress, theme: theme.id))개 클리어")
+                            .accessibilityLabel(L10n.content("%@, 10개 중 %lld개 클리어", theme.name, Int64(ChallengeProgress.completed(progress, theme: theme.id))))
                             .accessibilityIdentifier("challenge-theme-\(theme.id)")
                     }
                 }
@@ -148,7 +148,7 @@ struct ChallengeSelectView: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(theme.name)
                             .font(.title2.weight(.heavy))
-                        Text("\(ChallengeProgress.completed(progress, theme: theme.id)) / \(ChallengeTheme.count) 클리어")
+                        Text(L10n.content("%lld / %lld 클리어", Int64(ChallengeProgress.completed(progress, theme: theme.id)), Int64(ChallengeTheme.count)))
                             .font(.system(.caption, design: .monospaced).weight(.bold))
                             .foregroundStyle(theme.tint)
                     }
@@ -189,8 +189,8 @@ struct ChallengeSelectView: View {
         }
         .buttonStyle(.plain)
         .disabled(!available)
-        .accessibilityLabel("\(number + 1)단계")
-        .accessibilityValue(done ? "클리어" : available ? "플레이 가능" : "잠김")
+        .accessibilityLabel(L10n.content("%lld단계", Int64(number + 1)))
+        .accessibilityValue(done ? L10n.content("클리어") : available ? L10n.content("플레이 가능") : L10n.content("잠김"))
         .accessibilityIdentifier("challenge-stage-\(stage)")
     }
 }
