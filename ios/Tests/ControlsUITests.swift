@@ -1,9 +1,25 @@
 import XCTest
+import UIKit
 
 final class ControlsUI: XCTestCase {
+#if PIXEL_PERSONAL_TEST_WALLET
+    func testPersonalBetaCoinsAreGrantedOnlyOnceOnLaunch() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages", "(ko)", "-tutorialFinishedV1", "YES", "-lastPlayedHomeModeV1", "classic"]
+        app.launch()
+        let balance = app.descendants(matching: .any)["home-coins"].firstMatch
+        XCTAssertTrue(balance.waitForExistence(timeout: 6))
+        let credited = balance.label
+        XCTAssertTrue(credited.contains("300"))
+        app.terminate()
+        app.launch()
+        XCTAssertEqual(balance.label, credited)
+    }
+#endif
+
     func testVisualBrickThemeCanBeEnabledAndSwitchedWithoutResettingGame() {
         let app = XCUIApplication()
-        app.launchArguments = ["-AppleLanguages", "(ko)", "-tutorialFinishedV1", "YES"]
+        app.launchArguments = ["-AppleLanguages", "(ko)", "-tutorialFinishedV1", "YES", "-lastPlayedHomeModeV1", "classic"]
         app.launch()
         app.buttons["home-settings"].tap()
         let tone = app.buttons["theme-brick"]
@@ -33,7 +49,7 @@ final class ControlsUI: XCTestCase {
 
     func testFirstLaunchTutorialContinuesSameClassicRun() {
         let app = XCUIApplication()
-        app.launchArguments = ["-AppleLanguages", "(ko)"]
+        app.launchArguments = ["-AppleLanguages", "(ko)", "-lastPlayedHomeModeV1", "classic"]
         app.launch()
         let welcome = app.buttons["tutorial-start"]
         XCTAssertTrue(welcome.waitForExistence(timeout: 6))
@@ -62,11 +78,19 @@ final class ControlsUI: XCTestCase {
                     withVelocity: .fast, thenHoldForDuration: 0)
         let cleared = app.descendants(matching: .any)["tutorial-first-line"].firstMatch
         XCTAssertTrue(cleared.waitForExistence(timeout: 7), "The guided drop should actually clear one line")
+        let score = app.descendants(matching: .any)["hud-점수"].firstMatch
+        let level = app.descendants(matching: .any)["hud-level"].firstMatch
+        XCTAssertEqual(score.label, "점수 1", "A drop and one completed row must award exactly one point")
+        XCTAssertFalse(level.label.contains("다음 레벨까지"))
         let settings = app.buttons["hud-settings"]
         XCTAssertTrue(settings.waitForExistence(timeout: 6))
         XCTAssertFalse(step.exists)
         XCTAssertFalse(app.buttons["start"].exists, "The game must not go back to the main menu")
 
+        let openPadCenter = pad.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2))
+        openPadCenter.press(forDuration: 0.005, thenDragTo: openPadCenter.withOffset(CGVector(dx: 0, dy: 66)),
+                            withVelocity: .fast, thenHoldForDuration: 0)
+        XCTAssertEqual(score.label, "점수 1", "A drop without a line clear must not change the score")
         settings.tap()
         app.buttons["settings-menu"].tap()
         XCTAssertTrue(app.buttons["resume"].waitForExistence(timeout: 6))
@@ -96,7 +120,7 @@ final class ControlsUI: XCTestCase {
             ("fr", "Shop", "How to Play", "Settings")
         ]
         for (language, shopTitle, helpTitle, settingsTitle) in cases {
-            app.launchArguments = ["-AppleLanguages", "(\(language))", "-tutorialFinishedV1", "YES"]
+            app.launchArguments = ["-AppleLanguages", "(\(language))", "-tutorialFinishedV1", "YES", "-lastPlayedHomeModeV1", "classic"]
             app.launch()
             let shop = app.buttons["home-shop"]
             let help = app.buttons["home-help"]
@@ -119,9 +143,9 @@ final class ControlsUI: XCTestCase {
         }
     }
 
-    func testNewGamePromptsForClassicAndArcadeAndCancelDoesNotOverwrite() {
+    func testNewGamePromptsForClassicAndArcadeAndCancelDoesNotOverwrite() throws {
         let app = XCUIApplication()
-        app.launchArguments = ["-AppleLanguages", "(ko)", "-tutorialFinishedV1", "YES"]
+        app.launchArguments = ["-AppleLanguages", "(ko)", "-tutorialFinishedV1", "YES", "-lastPlayedHomeModeV1", "classic"]
         app.launch()
         let settings = app.buttons["hud-settings"]
         func menu() {
@@ -133,6 +157,14 @@ final class ControlsUI: XCTestCase {
             button.tap()
         }
 
+        func lowerBoard() throws -> Data {
+            let board = app.descendants(matching: .any)["arcade-board"].firstMatch
+            let shot = try XCTUnwrap(board.screenshot().image.cgImage)
+            let top = shot.height * 3 / 5
+            let settled = try XCTUnwrap(shot.cropping(to: CGRect(x: 0, y: top, width: shot.width, height: shot.height - top)))
+            return try XCTUnwrap(UIImage(cgImage: settled).pngData())
+        }
+
         for (startID, resumeID, mode) in [("start", "resume", "클래식"), ("startMix", "resumeMix", "아케이드")] {
             app.buttons[startID == "start" ? "home-mode-classic" : "home-mode-arcade"].tap()
             let resume = app.buttons[resumeID], start = app.buttons[startID]
@@ -141,11 +173,13 @@ final class ControlsUI: XCTestCase {
             XCTAssertFalse(confirm.exists, "A fresh start and Resume should never be intercepted")
             let score = app.descendants(matching: .any)["hud-점수"].firstMatch
             let pad = app.descendants(matching: .any)["arcade-touch-pad"].firstMatch
+            let beforeDrop = try lowerBoard()
             let point = pad.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.18))
             point.press(forDuration: 0.005, thenDragTo: point.withOffset(CGVector(dx: 0, dy: 66)),
                         withVelocity: .fast, thenHoldForDuration: 0)
-            let earned = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label != %@", "점수 0"), object: score)
-            XCTAssertEqual(XCTWaiter.wait(for: [earned], timeout: 4), .completed)
+            RunLoop.current.run(until: Date().addingTimeInterval(0.8))
+            let savedBoard = try lowerBoard()
+            XCTAssertNotEqual(savedBoard, beforeDrop, "The drop must change the bottom of the board")
             let saved = score.label
             menu()
 
@@ -155,6 +189,7 @@ final class ControlsUI: XCTestCase {
             app.buttons["new-run-cancel"].tap()
             tapHome(resume)
             XCTAssertEqual(score.label, saved)
+            XCTAssertEqual(try lowerBoard(), savedBoard, "Canceling a new game must preserve the existing board")
             menu()
 
             tapHome(start)
@@ -169,18 +204,62 @@ final class ControlsUI: XCTestCase {
         }
     }
 
-    func testHomeCarouselSwipesThroughFourModesAndKeepsSelection() {
+
+    func testHomeRestoresLastPlayedModeNotLastBrowsedCard() {
         let app = XCUIApplication()
         app.launchArguments = ["-AppleLanguages", "(ko)", "-tutorialFinishedV1", "YES"]
         app.launch()
+        let arcade = app.buttons["home-mode-arcade"]
+        XCTAssertTrue(arcade.waitForExistence(timeout: 6))
+        arcade.tap()
+        let resume = app.buttons["resumeMix"]
+        let play = resume.exists ? resume : app.buttons["startMix"]
+        XCTAssertTrue(play.waitForExistence(timeout: 5))
+        play.tap()
+        let settings = app.buttons["hud-settings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 5))
+        settings.tap()
+        app.buttons["settings-menu"].tap()
+
+        app.buttons["home-mode-challenge"].tap()
+        XCTAssertTrue(app.buttons["home-challenge"].waitForExistence(timeout: 5))
+        app.buttons["home-challenge"].tap()
+        // Merely visiting another mode or its stage picker does not count as play.
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(app.buttons["resumeMix"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["home-challenge"].exists)
+        let title = app.staticTexts["home-mode-title-arcade"]
+        XCTAssertTrue(title.exists)
+        XCTAssertLessThan(title.frame.midY / app.frame.height, 0.77)
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "Expanded preview and raised mode title"
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
+
+    func testHomeCarouselSwipesThroughFourModesAndKeepsSelection() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages", "(ko)", "-tutorialFinishedV1", "YES", "-lastPlayedHomeModeV1", "classic"]
+        app.launch()
         let classic = app.buttons["home-mode-classic"]
         XCTAssertTrue(classic.waitForExistence(timeout: 6))
-        XCTAssertTrue(app.buttons["start"].isHittable)
+        let start = app.buttons["start"]
+        XCTAssertTrue(start.isHittable)
+        XCTAssertEqual((app.buttons["resume"].exists ? app.buttons["resume"] : start).frame.midY / app.frame.height, 0.50, accuracy: 0.13)
+        app.swipeRight()
+        XCTAssertTrue(app.buttons["home-versus"].waitForExistence(timeout: 5))
+        app.swipeLeft()
+        XCTAssertTrue(start.waitForExistence(timeout: 5))
         app.swipeLeft()
         XCTAssertTrue((app.buttons["resumeMix"].exists ? app.buttons["resumeMix"] : app.buttons["startMix"]).waitForExistence(timeout: 5))
         app.swipeLeft()
         XCTAssertTrue(app.buttons["home-challenge"].waitForExistence(timeout: 5))
         app.swipeLeft()
+        XCTAssertTrue(app.buttons["home-versus"].waitForExistence(timeout: 5))
+        app.swipeLeft()
+        XCTAssertTrue(start.waitForExistence(timeout: 5))
+        app.swipeRight()
         XCTAssertTrue(app.buttons["home-versus"].waitForExistence(timeout: 5))
         app.buttons["home-versus"].tap()
         app.buttons["versus-lobby-back"].tap()
@@ -195,7 +274,7 @@ final class ControlsUI: XCTestCase {
 
     func testHomeHeaderIconsAreEqualSizeAndOpenTheirScreens() {
         let app = XCUIApplication()
-        app.launchArguments = ["-AppleLanguages", "(ko)", "-tutorialFinishedV1", "YES"]
+        app.launchArguments = ["-AppleLanguages", "(ko)", "-tutorialFinishedV1", "YES", "-lastPlayedHomeModeV1", "classic"]
         app.launch()
         let shop = app.buttons["home-shop"]
         let help = app.buttons["home-help"]
@@ -230,7 +309,7 @@ final class ControlsUI: XCTestCase {
 
     func testLegacyKeypadPreferenceNoLongerChangesTouchControls() {
         let app = XCUIApplication()
-        app.launchArguments = ["-AppleLanguages", "(ko)", "-tutorialFinishedV1", "YES", "-joystickControls", "YES"]
+        app.launchArguments = ["-AppleLanguages", "(ko)", "-tutorialFinishedV1", "YES", "-joystickControls", "YES", "-lastPlayedHomeModeV1", "classic"]
         app.launch()
         let resume = app.buttons["resume"]
         (resume.exists ? resume : app.buttons["start"]).tap()

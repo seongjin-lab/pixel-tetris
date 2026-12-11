@@ -10,12 +10,14 @@ struct HomeModePreview: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var started = Date.now
 
+    private static let loopDuration: Double = 14
+
     private var isPlaying: Bool { isActive && !reduceMotion && scenePhase == .active }
 
     var body: some View {
         TimelineView(.animation(minimumInterval: 1 / 24, paused: !isPlaying)) { timeline in
             let elapsed = max(0, timeline.date.timeIntervalSince(started))
-            let time = isPlaying ? elapsed.truncatingRemainder(dividingBy: 6.6) : 2.15
+            let time = isPlaying ? elapsed.truncatingRemainder(dividingBy: Self.loopDuration) : 3.2
             Canvas { context, size in
                 render(context, size: size, time: time, playing: isPlaying)
             }
@@ -36,12 +38,12 @@ struct HomeModePreview: View {
     private enum Tint {
         static let classic = ArcadeSkin.color(0x26c6da)
         static let arcade = ArcadeSkin.color(0xffbd58)
-        static let challenge = ArcadeSkin.color(0x80baff)
+        static let challenge = ArcadeSkin.color(0xff6b37)
         static let versus = ArcadeSkin.color(0xb88cff)
     }
 
-    private static let fill = [0x26c6da, 0x6486ff, 0xffa44b, 0xffd553, 0x63d98b, 0xcc7cf4, 0xff6786, 0x637582, 0xdf5b49].map(ArcadeSkin.color)
-    private static let shine = [0xa0f2ff, 0xb4c6ff, 0xffd39b, 0xffefae, 0xb8f9bf, 0xedd0ff, 0xffbdc9, 0xc1d3df, 0xffd090].map(ArcadeSkin.color)
+    private static let fill = [0x26c6da, 0x6486ff, 0xffa44b, 0xffd553, 0x63d98b, 0xcc7cf4, 0xff6786, 0x637582, 0xdf5b49, 0x845367, 0xc66a49, 0x674570].map(ArcadeSkin.color)
+    private static let shine = [0xa0f2ff, 0xb4c6ff, 0xffd39b, 0xffefae, 0xb8f9bf, 0xedd0ff, 0xffbdc9, 0xc1d3df, 0xffd090, 0xd3a092, 0xffad68, 0x9c719c].map(ArcadeSkin.color)
     private static let bombMark: [UInt8] = [0b0000100, 0b0000010, 0b0011100, 0b0111110, 0b0111110, 0b0111110, 0b0011100]
 
     private static let classicPile: [Tile] = [
@@ -58,10 +60,13 @@ struct HomeModePreview: View {
         .init(x: 9, y: 17, color: 1), .init(x: 9, y: 16, color: 5), .init(x: 8, y: 16, color: 5)
     ]
     private static let challengePile: [Tile] = (0..<10).flatMap { column in
-        let heights = [5, 3, 6, 4, 0, 0, 0, 4, 3, 5]
-        let colors = [1, 0, 5, 1, 0, 0, 0, 5, 1, 0]
-        return (0..<heights[column]).map { layer in
-            Tile(x: column, y: 18 - layer, color: (layer == 1 && column % 2 == 0) ? 4 : colors[column])
+        let heights = [9, 11, 7, 8, 0, 0, 0, 8, 11, 9]
+        let colors = [11, 9, 11, 9, 0, 0, 0, 9, 11, 9]
+        return (0..<heights[column]).compactMap { layer -> Tile? in
+            if (column == 2 && layer == 3) || (column == 7 && layer == 4) { return nil }
+            let isHot = (column == 1 && layer >= 8) || (column == 8 && layer >= 8)
+                || (column == 3 && layer == 5) || (column == 7 && layer == 3)
+            return Tile(x: column, y: 18 - layer, color: isHot ? 10 : colors[column])
         }
     }
     private static let opposingPile: [Tile] = (0..<10).flatMap { column in
@@ -71,8 +76,19 @@ struct HomeModePreview: View {
         }
     }
 
-    private func render(_ context: GraphicsContext, size: CGSize, time: Double, playing: Bool) {
+    private func render(_ context: GraphicsContext, size: CGSize, time phase: Double, playing: Bool) {
         guard size.width > 0, size.height > 0 else { return }
+
+        let time: Double
+        // Establish the board, approach at a readable pace, let the clear play at speed,
+        // and hold the resulting board before dissolving back into the initial state.
+        switch phase {
+        case ..<1.0: time = 0
+        case ..<5.4: time = (phase - 1) * (2.52 / 4.4)
+        case ..<6.8: time = 2.52 + (phase - 5.4)
+        case ..<11.8: time = 3.92 + (phase - 6.8) * (2.22 / 5)
+        default: time = 6.14
+        }
 
         let accent: Color = switch mode {
         case .classic: Tint.classic
@@ -97,13 +113,16 @@ struct HomeModePreview: View {
         context.fill(backdropGrid, with: .color(accent.opacity(0.14)))
 
         let paired = mode == .versus
-        let fit = min(size.width * (paired ? 0.042 : 0.061), size.height * (paired ? 0.58 : 0.66) / 20)
+        // Fill the card instead of floating a miniature board in the upper half.
+        // Keep the pile and line clears in view by cropping a solo board from its top.
+        let fit = size.width * (paired ? 0.0445 : 0.096)
         let cell = max(1, (fit * displayScale).rounded(.down) / displayScale)
         let gap = cell * 1.5
         let total = cell * (paired ? 20 : 10) + (paired ? gap : 0)
-        let top = max(cell * 0.8, size.height * (paired ? 0.15 : 0.09))
+        let top = size.height * 0.99 - cell * 20
         let left = (size.width - total) / 2
-        let fade = playing ? min(1, 0.22 + time / 0.32, 0.22 + (6.6 - time) / 0.48) : 1
+        let fade = playing ? 0.1 + 0.9 * min(smooth(clamped(phase / 1.05)),
+                                                 smooth(clamped((Self.loopDuration - phase) / 1.38))) : 1
         var drawing = context
         drawing.opacity = fade
         let board = CGRect(x: left, y: top, width: cell * 10, height: cell * 20)
@@ -118,6 +137,7 @@ struct HomeModePreview: View {
             drawOpponent(drawing, board: rightBoard, cell: cell, time: time)
             drawAttack(drawing, left: board, right: rightBoard, cell: cell, time: time)
         } else if mode == .challenge {
+            heat(drawing, board: board, cell: cell, phase: phase, playing: playing)
             objective(drawing, board: board, cell: cell, tint: accent, time: time)
         }
     }
@@ -163,7 +183,7 @@ struct HomeModePreview: View {
         case .challenge: Self.challengePile
         default: Self.classicPile
         }
-        let settledTint = mode == .challenge ? 0.76 : 0.86
+        let settledTint = mode == .challenge ? 0.82 : 0.86
         for tile in pile {
             if mode == .arcade && time >= 3.48 && tile.x <= 4 && tile.y >= 17 { continue }
             self.tile(draw, board: board, cell: cell, x: CGFloat(tile.x), y: CGFloat(tile.y) + drop,
@@ -173,7 +193,9 @@ struct HomeModePreview: View {
             for x in 0..<10 {
                 let inGap = (gapStart..<(gapStart + pieceWidth)).contains(x)
                 guard !inGap || isLock else { continue }
-                let color = mode == .arcade && x == 2 ? 8 : inGap ? (pieceWidth == 2 ? 3 : 0) : (x / 2 + 2) % 7
+                let color = mode == .arcade && x == 2 ? 8
+                    : inGap ? (pieceWidth == 2 ? 3 : 0)
+                    : mode == .challenge ? (x.isMultiple(of: 3) ? 10 : 9) : (x / 2 + 2) % 7
                 let wipe = clamped((time - 3.24) / 0.43) * 5.2
                 if wipe > abs(CGFloat(x) - 4.5) { continue }
                 self.tile(draw, board: board, cell: cell, x: CGFloat(x), y: 19, color: color,
@@ -196,7 +218,7 @@ struct HomeModePreview: View {
         }
         if time > 4.06 {
             let y = max(0, floor((time - 4.06) * 3.1))
-            let x: CGFloat = time < 4.97 ? 4 : time < 5.45 ? 3 : 2
+            let x: CGFloat = mode == .challenge ? (time < 5.45 ? 4 : 5) : time < 4.97 ? 4 : time < 5.45 ? 3 : 2
             piece(draw, board: board, cell: cell, x: x, y: y, shape: [(1, 0), (0, 1), (1, 1), (2, 1)],
                   color: mode == .challenge ? 0 : 5)
         }
@@ -206,7 +228,7 @@ struct HomeModePreview: View {
                            time: Double, goal: Int, width: Int) {
         let square = width == 2
         let turned = square || time >= 0.95
-        let startX = square ? 2 : 5
+        let startX = mode == .challenge ? 4 : square ? 2 : 5
         let slide = clamped((time - 0.49) / 0.99)
         let x = CGFloat(startX) + ((CGFloat(goal - startX) * slide).rounded(.towardZero))
         let destination: CGFloat = square ? 18 : 19
@@ -246,6 +268,33 @@ struct HomeModePreview: View {
         let x: CGFloat = time > 1.4 ? 2 : time > 0.66 ? 3 : 4
         let shape = time > 1.76 ? [(0, 0), (0, 1), (1, 1), (0, 2)] : [(1, 0), (0, 1), (1, 1), (2, 1)]
         piece(draw, board: board, cell: cell, x: x, y: y, shape: shape, color: 5)
+    }
+
+    private func heat(_ context: GraphicsContext, board: CGRect, cell: CGFloat, phase: Double, playing: Bool) {
+        let clusters: [(CGFloat, CGFloat)] = [(1.4, 8), (8.65, 8), (7.25, 13.5)]
+        let gold = ArcadeSkin.color(0xffb366)
+        for (i, cluster) in clusters.enumerated() {
+            let ox = board.minX + cluster.0 * cell
+            let oy = board.minY + cluster.1 * cell
+            let haze = CGRect(x: ox - cell * 1.1, y: oy - cell * 1.25,
+                              width: cell * 2.2, height: cell * 2.4)
+            context.fill(Path(ellipseIn: haze), with: .radialGradient(
+                Gradient(colors: [Tint.challenge.opacity(i == 2 ? 0.13 : 0.20), .clear]),
+                center: CGPoint(x: ox, y: oy), startRadius: cell * 0.1, endRadius: cell * 1.12))
+            for n in 0..<(i == 2 ? 3 : 5) {
+                let offset = 0.18 + Double(n) * 0.19
+                let advance = playing ? phase * (0.24 + Double(i) * 0.021) : 0
+                let drift = CGFloat((offset + advance).truncatingRemainder(dividingBy: 1))
+                let lane = CGFloat((n * 7) % 8) * 0.28 - 0.85
+                let sway = (n.isMultiple(of: 2) ? drift : -drift) * 0.36
+                let x = ox + (lane + sway) * cell
+                let y = oy - (0.10 + 1.85 * drift) * cell
+                let size = cell * (n == 0 ? 0.22 : 0.12)
+                let glow = Double(sin(drift * .pi))
+                context.fill(Path(snappedRect(x, y, size)), with: .color(
+                    (n.isMultiple(of: 3) ? gold : Tint.challenge).opacity(0.67 * glow)))
+            }
+        }
     }
 
     private func objective(_ context: GraphicsContext, board: CGRect, cell: CGFloat, tint: Color, time: Double) {

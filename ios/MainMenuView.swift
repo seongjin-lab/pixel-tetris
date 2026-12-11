@@ -4,6 +4,18 @@ enum HomeMode: Int, CaseIterable, Identifiable {
     case classic, arcade, challenge, versus
     var id: Int { rawValue }
 
+    static let lastPlayedKey = "lastPlayedHomeModeV1"
+    static var lastPlayed: Self {
+        let key = UserDefaults.standard.string(forKey: lastPlayedKey)
+        return allCases.first { $0.key == key } ?? .classic
+    }
+
+    func offset(_ step: Int) -> Self {
+        let count = Self.allCases.count
+        return Self.allCases[((rawValue + step) % count + count) % count]
+    }
+
+
     var key: String {
         switch self {
         case .classic: "classic"
@@ -67,6 +79,8 @@ struct MainMenuView: View {
 
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var page = 1
+    @State private var pagerGeneration = 0
 
     var body: some View {
         VStack(spacing: 0) {
@@ -84,26 +98,12 @@ struct MainMenuView: View {
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("home-logo")
 
-            TabView(selection: $selectedMode) {
-                ForEach(HomeMode.allCases) { mode in
-                    panel(mode)
-                        .frame(maxWidth: 411, maxHeight: 590)
-                        .padding(.horizontal, 22)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .accessibilityHidden(selectedMode != mode)
-                        .tag(mode)
-                }
-            }
-            .tabViewStyle(.page(indexDisplayMode: .never))
+            carousel
 
             pagination
-                .padding(.top, 3)
-                .padding(.bottom, 1)
+                .padding(.top, 7)
+                .padding(.bottom, 8)
 
-            actions
-                .frame(maxWidth: 411)
-                .padding(.horizontal, 22)
-                .padding(.bottom, 9)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background {
@@ -115,6 +115,41 @@ struct MainMenuView: View {
             .ignoresSafeArea()
         }
         .foregroundStyle(ArcadeSkin.ink)
+    }
+
+    private var carousel: some View {
+        let modes = HomeMode.allCases
+        let repeated = [modes[modes.count - 1]] + modes + [modes[0]]
+        return TabView(selection: $page) {
+            ForEach(repeated.indices, id: \.self) { index in
+                panel(repeated[index], centered: page == index)
+                    .frame(maxWidth: 411, maxHeight: 590)
+                    .padding(.horizontal, 22)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .accessibilityHidden(page != index)
+                    .tag(index)
+            }
+        }
+        .tabViewStyle(.page(indexDisplayMode: .never))
+        .id(pagerGeneration)
+        .onAppear {
+            page = selectedMode.rawValue + 1
+        }
+        .onChange(of: page) { _, index in
+            if repeated.indices.contains(index) { selectedMode = repeated[index] }
+        }
+        .task(id: page) {
+            let edge = page
+            guard edge == 0 || edge == repeated.count - 1 else { return }
+            // Reset invisibly to the identical real page after the native swipe settles.
+            do {
+                try await Task.sleep(for: .milliseconds(260))
+                guard page == edge else { return }
+                var transaction = Transaction(animation: nil)
+                transaction.disablesAnimations = true
+                withTransaction(transaction) { page = edge == 0 ? modes.count : 1 }
+            } catch { }
+        }
     }
 
     private var header: some View {
@@ -155,20 +190,27 @@ struct MainMenuView: View {
         .accessibilityIdentifier(id)
     }
 
-    private func panel(_ mode: HomeMode) -> some View {
+    private func panel(_ mode: HomeMode, centered: Bool) -> some View {
         let edge = PixelCorner(step: 5)
         return GeometryReader { proxy in
             ZStack(alignment: .bottomLeading) {
                 ArcadeSkin.color(0x1b152a)
-                HomeModePreview(mode: mode, isActive: previewEnabled && selectedMode == mode && scenePhase == .active)
+                HomeModePreview(mode: mode, isActive: previewEnabled && centered && scenePhase == .active)
                     .frame(width: proxy.size.width, height: proxy.size.height)
+                    .opacity(0.55)
                     .accessibilityHidden(true)
                 LinearGradient(stops: [
-                    .init(color: .clear, location: 0.46),
-                    .init(color: ArcadeSkin.color(0x12101b).opacity(0.37), location: 0.68),
-                    .init(color: ArcadeSkin.color(0x12101b).opacity(0.97), location: 0.94)
+                    .init(color: .clear, location: 0.42),
+                    .init(color: ArcadeSkin.color(0x12101b).opacity(0.55), location: 0.72),
+                    .init(color: ArcadeSkin.color(0x12101b).opacity(0.66), location: 1)
                 ], startPoint: .top, endPoint: .bottom)
                     .allowsHitTesting(false)
+                if centered {
+                    cardActions(mode)
+                        .frame(maxWidth: 239)
+                        .padding(.horizontal, 18)
+                        .frame(width: proxy.size.width, height: proxy.size.height, alignment: .center)
+                }
                 VStack(alignment: .leading, spacing: 5) {
                     HStack(alignment: .center, spacing: 9) {
                         Image(systemName: mode.glyph)
@@ -193,7 +235,7 @@ struct MainMenuView: View {
                         .lineLimit(2)
                 }
                 .padding(.horizontal, 16)
-                .padding(.bottom, 14)
+                .padding(.bottom, max(38, min(82, proxy.size.height * 0.13)))
             }
             .clipShape(edge)
             .overlay {
@@ -226,7 +268,15 @@ struct MainMenuView: View {
         HStack(spacing: 1) {
             ForEach(HomeMode.allCases) { mode in
                 Button {
-                    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.24)) { selectedMode = mode }
+                    // A direct jump can span three pages. Recreate the native pager at
+                    // its new initial page instead of animating through sentinel pages.
+                    var transaction = Transaction(animation: nil)
+                    transaction.disablesAnimations = true
+                    withTransaction(transaction) {
+                        page = mode.rawValue + 1
+                        selectedMode = mode
+                        pagerGeneration &+= 1
+                    }
                 } label: {
                     Capsule()
                         .fill(selectedMode == mode ? mode.accent : ArcadeSkin.ink.opacity(0.23))
@@ -243,48 +293,51 @@ struct MainMenuView: View {
     }
 
     @ViewBuilder
-    private var actions: some View {
-        switch selectedMode {
+    private func cardActions(_ mode: HomeMode) -> some View {
+        switch mode {
         case .classic, .arcade:
-            let classic = selectedMode == .classic
+            let classic = mode == .classic
             let hasSave = classic ? hasClassicSave : hasArcadeSave
             let start = classic ? "start" : "startMix"
             let resume = classic ? "resume" : "resumeMix"
-            HStack(spacing: 8) {
-                actionButton(hasSave ? L10n.home("이어하기") : L10n.home("새 게임"),
+            VStack(spacing: 8) {
+                actionButton(hasSave ? L10n.home("이어하기") : L10n.home("새 게임"), mode: mode,
                              icon: "play.fill", id: hasSave ? resume : start, primary: true) {
                     onAction(hasSave ? resume : start)
                 }
                 if hasSave {
-                    actionButton(L10n.home("새 게임"), icon: "plus", id: start, primary: false) { onAction(start) }
+                    actionButton(L10n.home("새 게임"), mode: mode, icon: "plus", id: start, primary: false) {
+                        onAction(start)
+                    }
                 }
             }
         case .challenge:
-            actionButton(L10n.home("스테이지 선택"), icon: "flag.fill", id: "home-challenge", primary: true, action: onChallenge)
+            actionButton(L10n.home("스테이지 선택"), mode: mode, icon: "flag.fill", id: "home-challenge", primary: true, action: onChallenge)
         case .versus:
-            actionButton(L10n.home("대전 로비"), icon: "person.2.fill", id: "home-versus", primary: true, action: onVersus)
+            actionButton(L10n.home("대전 로비"), mode: mode, icon: "person.2.fill", id: "home-versus", primary: true, action: onVersus)
         }
     }
 
-    private func actionButton(_ label: String, icon: String, id: String, primary: Bool,
+    private func actionButton(_ label: String, mode: HomeMode, icon: String, id: String, primary: Bool,
                               action: @escaping () -> Void) -> some View {
         let shape = PixelCorner(step: 3)
-        let color = selectedMode.accent
+        let color = mode.accent
         return Button(action: action) {
             Label(label, systemImage: icon)
-                .font(.system(.subheadline, design: .monospaced, weight: .heavy))
-                .lineLimit(1)
-                .minimumScaleFactor(0.67)
+                .font(.system(primary ? .headline : .subheadline, design: .monospaced, weight: .heavy))
+                .lineLimit(1).minimumScaleFactor(0.67)
                 .padding(.horizontal, 8)
-                .frame(maxWidth: .infinity, minHeight: 50)
+                .frame(maxWidth: .infinity, minHeight: primary ? 54 : 44)
                 .foregroundStyle(primary ? ArcadeSkin.backdrop : color)
-                .background { shape.fill(primary ? color : color.opacity(0.10)) }
-                .overlay { shape.strokeBorder(color.opacity(primary ? 0 : 0.53), lineWidth: 1) }
+                .background { shape.fill(primary ? color : ArcadeSkin.color(0x171220)) }
+                .overlay { shape.strokeBorder(color.opacity(primary ? 0 : 0.61), lineWidth: 1) }
+                .shadow(color: .black.opacity(primary ? 0.45 : 0.27), radius: 6, y: 3)
         }
         .buttonStyle(HomePressStyle())
-        .accessibilityLabel("\(selectedMode.title) \(label)")
+        .accessibilityLabel("\(mode.title) \(label)")
         .accessibilityIdentifier(id)
     }
+
 }
 
 private struct HomePressStyle: ButtonStyle {
@@ -296,7 +349,7 @@ private struct HomePressStyle: ButtonStyle {
 }
 
 /// The same single-line block letters as the A1 icon, without an icon background.
-private struct HomeWordmark: View {
+struct HomeWordmark: View {
     @Environment(\.displayScale) private var displayScale
     private let glyphs: [Character:[String]] = [
         "T":["111","010","010","010","010"], "E":["111","100","110","100","111"],

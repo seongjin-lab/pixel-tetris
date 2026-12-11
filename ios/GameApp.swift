@@ -90,17 +90,52 @@ private struct DropFrame: Decodable {
 
 @main
 struct PixelTetrisApp: App {
+    var body: some Scene {
+        WindowGroup { PixelAppRoot().preferredColorScheme(.dark) }
+    }
+
     init() {
         // Explicit maintenance launch only; installing or updating never resets records.
         if ProcessInfo.processInfo.arguments.contains("--reset-local-best-scores") {
             UserDefaults.standard.set(0, forKey: "classicHighScore")
             UserDefaults.standard.set(0, forKey: "mixHighScore")
+            UserDefaults.standard.set(0, forKey: "classicLineBestV1")
+            UserDefaults.standard.set(0, forKey: "arcadeLineBestV1")
             print("Pixel Tetris: both local best scores reset")
         }
     }
 
-    var body: some Scene {
-        WindowGroup { GameView().preferredColorScheme(.dark) }
+}
+
+private struct PixelAppRoot: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var showLaunch = true
+
+    var body: some View {
+        ZStack {
+            GameView()
+                .allowsHitTesting(!showLaunch)
+                .accessibilityHidden(showLaunch)
+            if showLaunch {
+                VStack(spacing: 23) {
+                    HomeWordmark().frame(width: 204, height: 44)
+                    HStack(spacing: 4) {
+                        ForEach([0x80ebcf, 0xb297ee, 0xffc55b, 0xff879f], id: \.self) { color in
+                            Color(rgb: color).frame(width: 7, height: 7)
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Color("LaunchBackdrop").ignoresSafeArea())
+                .accessibilityHidden(true)
+                .transition(.opacity)
+            }
+        }
+        .task {
+            guard showLaunch else { return }
+            do { try await Task.sleep(for: .milliseconds(410)) } catch { return }
+            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15)) { showLaunch = false }
+        }
     }
 }
 
@@ -121,7 +156,7 @@ private struct GameView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.displayScale) private var displayScale
     @State private var frame: Frame?
-    @State private var selectedHomeMode: HomeMode = .classic
+    @State private var selectedHomeMode = HomeMode.lastPlayed
     @AppStorage("brickLCDThemeV1") private var brickLCDSelected = false
     @AppStorage("tutorialFinishedV1") private var tutorialFinished = false
     @State private var didLoadLocalProgress = false
@@ -154,10 +189,10 @@ private struct GameView: View {
     @State private var versusLocalLost = false
     @State private var versusRemoteLost = false
     private let decoder = JSONDecoder()
-    @AppStorage("classicHighScore") private var classicBest = 0
+    @AppStorage("classicLineBestV1") private var classicBest = 0
     @State private var hasSavedGame = false
     @State private var hasSavedMix = false
-    @AppStorage("mixHighScore") private var mixBest = 0
+    @AppStorage("arcadeLineBestV1") private var mixBest = 0
     @State private var requestedPopup: Popup?
     @State private var resumeAfterSettings = false
     @AppStorage("soundEnabled") private var soundEnabled = true
@@ -253,7 +288,12 @@ private struct GameView: View {
         .background(backdrop.ignoresSafeArea())
         .onAppear {
             wallet = (try? decoder.decode(PixelWallet.self, from: savedWallet)) ?? PixelWallet()
-            updateWallet { _ = $0.grantExistingChallenges(progress: challengeProgress) }
+            updateWallet {
+                _ = $0.grantExistingChallenges(progress: challengeProgress)
+                #if PIXEL_PERSONAL_TEST_WALLET
+                _ = $0.grantPersonalBetaCoins()
+                #endif
+            }
             let directory = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             if let directory {
                 let saveDir = directory.appendingPathComponent("pixel-tetris", isDirectory: true)
@@ -261,7 +301,9 @@ private struct GameView: View {
                 saveDir.appendingPathComponent("mix-run-v1.json").path.withCString { PTSetSavePath(1, $0) }
             }
             refreshContinues()
-            if hasSavedGame || hasSavedMix || classicBest > 0 || mixBest > 0 || challengeProgress != 0 {
+            let hasLegacyRecord = UserDefaults.standard.integer(forKey: "classicHighScore") > 0
+                || UserDefaults.standard.integer(forKey: "mixHighScore") > 0
+            if hasSavedGame || hasSavedMix || classicBest > 0 || mixBest > 0 || hasLegacyRecord || challengeProgress != 0 {
                 tutorialFinished = true
             }
             didLoadLocalProgress = true
@@ -1224,7 +1266,6 @@ private struct GameView: View {
     private func levelBadge(_ current: Frame) -> some View {
         let badge = PixelCorner(step: 2)
         let isMax = current.levelMax
-        let remaining = max(0, current.levelGoal - current.levelProgress)
         let fraction = min(1, max(0, CGFloat(current.levelProgress) / CGFloat(max(1, current.levelGoal))))
         let tint = brickLCDActive ? BrickLCDTheme.ink : (isMax ? gold : accent)
         return VStack(alignment: .leading, spacing: 4) {
@@ -1254,11 +1295,6 @@ private struct GameView: View {
                 }
             }
             .frame(height: 5)
-            if !isMax {
-                Text(L10n.game("다음까지 %lld줄", Int64(remaining)))
-                    .font(.system(size: 9, weight: .semibold, design: .monospaced))
-                    .foregroundStyle(brickLCDActive ? BrickLCDTheme.ink : ink.opacity(0.75))
-            }
         }
         .lineLimit(1).minimumScaleFactor(0.65)
         .foregroundStyle(tint)
@@ -1267,7 +1303,7 @@ private struct GameView: View {
         .background { badge.fill(tint.opacity(0.11)) }
         .overlay { badge.strokeBorder(tint.opacity(0.5), lineWidth: 1).allowsHitTesting(false) }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(isMax ? L10n.game("레벨 %lld MAX", Int64(current.level)) : L10n.game("레벨 %lld, 다음 레벨까지 %lld줄", Int64(current.level), Int64(remaining)))
+        .accessibilityLabel(isMax ? L10n.game("레벨 %lld MAX", Int64(current.level)) : L10n.game("레벨 %lld", Int64(current.level)))
         .accessibilityIdentifier("hud-level")
     }
 
@@ -1554,6 +1590,12 @@ private struct GameView: View {
         let newRun = command == "restart" || command == "start" || command == "startMix"
             || command == "startTutorial" || command == "resume" || command == "resumeMix" || command.hasPrefix("challenge:") || command.hasPrefix("versus:")
         frame = updated
+        if (newRun && lesson == nil && command != "startTutorial") || command == "finishTutorial" {
+            let playedMode: HomeMode = updated.versus != nil ? .versus
+                : updated.challenge != nil ? .challenge : updated.mixed ? .arcade : .classic
+            UserDefaults.standard.set(playedMode.key, forKey: HomeMode.lastPlayedKey)
+            selectedHomeMode = playedMode
+        }
         if newRun {
             stageCoinAward = 0
             coinFlashes.removeAll()

@@ -333,7 +333,7 @@ func (g *game) mobileFrame(sounds []string, now time.Time) mobileFrame {
 	progress, goal := g.levelProgress()
 	frame := mobileFrame{
 		LevelProgress: progress, LevelGoal: goal, LevelMax: g.level() >= maxLevel,
-		Mixed: g.mode == mixMode, Score: g.score, Lines: g.lines, Level: g.level(), Paused: g.paused, Over: g.over,
+		Mixed: g.mode == mixMode, Score: g.lines, Lines: g.lines, Level: g.level(), Paused: g.paused, Over: g.over,
 		Versus: g.versus, Challenge: g.challenge.frame(g.lines), Next: []int{g.next}, NextPower: g.nextPower.resolved(g.next).Kind, Sounds: sounds,
 	}
 	if g.economy != nil {
@@ -341,8 +341,8 @@ func (g *game) mobileFrame(sounds []string, now time.Time) mobileFrame {
 		frame.ItemSwapReady = g.canUseItem(now) && g.next != 0
 	}
 	if reward := g.reward; reward.visible() {
-		frame.Combo, frame.ComboPoints = reward.streak, reward.comboPoints
-		frame.Multi, frame.LinePoints = reward.lines, reward.linePoints
+		// On iOS, each cleared row counts as exactly one point, independently of combo or drop.
+		frame.Multi, frame.LinePoints = reward.lines, reward.lines
 		frame.Bright = reward.frame == 0 || reward.frame == 2
 	}
 	if g.next == 0 {

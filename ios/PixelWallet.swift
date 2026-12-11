@@ -42,6 +42,7 @@ struct PixelWallet: Codable, Equatable {
     // Optional so existing wallets decode without resetting balances or unlocks.
     private var unlockedTrails: Set<TrailSkin>?
     private var selectedTrail: TrailSkin?
+    private var personalBetaCoinsClaimed: Bool?
 
     var trailSkin: TrailSkin {
         guard let selectedTrail, ownsTrail(selectedTrail) else { return .white }
@@ -63,6 +64,17 @@ struct PixelWallet: Codable, Equatable {
         let added = total - previous
         coins += added
         return added
+    }
+
+    /// Used only for the owner-only internal test build. Save the receipt with the balance.
+    @discardableResult
+    mutating func grantPersonalBetaCoins() -> Bool {
+        guard personalBetaCoinsClaimed != true else { return false }
+        let (balance, overflow) = coins.addingReportingOverflow(300)
+        guard !overflow else { return false }
+        coins = balance
+        personalBetaCoinsClaimed = true
+        return true
     }
 
     static func challengeReward(stage: Int) -> Int {
