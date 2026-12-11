@@ -7,18 +7,17 @@ import (
 )
 
 const (
-	boardWidth      = 10
-	boardHeight     = 20
-	clearTick       = 45 * time.Millisecond
-	dropTick        = 16 * time.Millisecond
-	dropDuration    = 105 * time.Millisecond
-	lockDelay       = 450 * time.Millisecond
-	touchSideBuffer = 150 * time.Millisecond
-	spawnDelay      = 450 * time.Millisecond
-	comboWindow     = 2
-	rewardTick      = 140 * time.Millisecond
-	rewardFrames    = 6
-	maxLevel        = 10
+	boardWidth   = 10
+	boardHeight  = 20
+	clearTick    = 45 * time.Millisecond
+	dropTick     = 16 * time.Millisecond
+	dropDuration = 105 * time.Millisecond
+	lockDelay    = 450 * time.Millisecond
+	spawnDelay   = 450 * time.Millisecond
+	comboWindow  = 2
+	rewardTick   = 140 * time.Millisecond
+	rewardFrames = 6
+	maxLevel     = 10
 )
 
 type point struct{ x, y int }
@@ -277,57 +276,35 @@ func buildShapeCatalogue() shapeCatalogue {
 }
 
 type game struct {
-	mode                gameMode
-	challenge           *challengeRun
-	versus              *versusRun
-	economy             *runEconomy
-	coinPickups         []int // transient positions of awarded coins before row compaction
-	board               [boardHeight][boardWidth]int
-	current             piece
-	currentPower        piecePower
-	next                int
-	nextPower           piecePower
-	bag                 []int
-	score               int
-	lines               int
-	streak              int
-	comboMisses         int
-	reward              clearReward
-	impact              *arcadeImpact
-	paused              bool
-	over                bool
-	endedAtTop          bool // display only; never part of a saved run
-	clearing            [boardHeight]bool
-	clearCount          int
-	clearFrame          int
-	dropStarted         time.Time
-	dropDistance        int
-	lockAt              time.Time
-	touchSideBufferUsed bool
-	spawnAt             time.Time
-	pausedAt            time.Time
+	mode         gameMode
+	challenge    *challengeRun
+	versus       *versusRun
+	economy      *runEconomy
+	board        [boardHeight][boardWidth]int
+	current      piece
+	currentPower piecePower
+	next         int
+	nextPower    piecePower
+	bag          []int
+	score        int
+	lines        int
+	streak       int
+	comboMisses  int
+	reward       clearReward
+	impact       *arcadeImpact
+	paused       bool
+	over         bool
+	clearing     [boardHeight]bool
+	clearCount   int
+	clearFrame   int
+	dropStarted  time.Time
+	dropDistance int
+	lockAt       time.Time
+	spawnAt      time.Time
+	pausedAt     time.Time
 }
 
 func newGame() *game { return newGameInMode(classicMode) }
-
-// The guided right / rotate / lower / drop uses the normal I piece and SRS.
-const tutorialGapColumn = 6
-
-func newTutorialGame() *game {
-	g := &game{mode: classicMode, next: 1}
-	for _, id := range rand.Perm(classicShapes) {
-		if id != 0 {
-			g.bag = append(g.bag, id)
-		}
-	}
-	g.spawn()
-	for x := range g.board[boardHeight-1] {
-		if x != tutorialGapColumn {
-			g.board[boardHeight-1][x] = 2 + (x/2)%3
-		}
-	}
-	return g
-}
 
 func newGameInMode(mode gameMode) *game {
 	g := &game{mode: mode}
@@ -369,7 +346,6 @@ func (g *game) queueNext() {
 
 func (g *game) spawn() {
 	g.spawnAt = time.Time{}
-	g.touchSideBufferUsed = false
 	if g.next == 0 {
 		g.over = true
 		if g.challenge != nil {
@@ -395,7 +371,6 @@ func (g *game) spawn() {
 		g.queueNext()
 	}
 	g.over = !g.fits(g.current)
-	g.endedAtTop = g.over
 	if !g.over {
 		g.tagActiveCoin()
 	}
@@ -615,27 +590,6 @@ func (g *game) step(now time.Time, soft bool) {
 	g.updateGrounding(now)
 }
 
-// Give touch controls one extra nudge window per piece. Its deadline is
-// extended by a fixed amount, never reset on every repeated input.
-func (g *game) moveTouchSide(dx int, now time.Time) bool {
-	wasGrounded := !g.lockAt.IsZero() && now.Before(g.lockAt) && g.grounded()
-	if !g.move(dx, 0) {
-		return false
-	}
-	if wasGrounded && g.grounded() && !g.touchSideBufferUsed {
-		g.lockAt = g.lockAt.Add(touchSideBuffer)
-		g.touchSideBufferUsed = true
-	}
-	return true
-}
-
-func (g *game) maxLockDelay() time.Duration {
-	if g.touchSideBufferUsed {
-		return lockDelay + touchSideBuffer
-	}
-	return lockDelay
-}
-
 func (g *game) grounded() bool {
 	below := g.current
 	below.origin.y++
@@ -692,7 +646,6 @@ func (g *game) lock(now time.Time) {
 	for _, cell := range g.current.points() {
 		if g.current.origin.y+cell.y < 0 {
 			g.over = true
-			g.endedAtTop = true
 			if g.challenge != nil {
 				g.challenge.lost = true
 			}
@@ -848,10 +801,9 @@ func (g *game) advanceClear(now time.Time) bool {
 			}
 			write--
 		} else if g.economy != nil {
-			for x, tagged := range g.economy.Coins[read] {
+			for _, tagged := range g.economy.Coins[read] {
 				if tagged {
 					g.economy.Earned++
-					g.coinPickups = append(g.coinPickups, read*boardWidth+x)
 				}
 			}
 		}
@@ -886,17 +838,8 @@ func (g *game) advanceClear(now time.Time) bool {
 	return true
 }
 
-const linesPerLevel = 10
-
-func (g *game) levelProgress() (int, int) {
-	if g.level() >= maxLevel {
-		return linesPerLevel, linesPerLevel
-	}
-	return g.lines % linesPerLevel, linesPerLevel
-}
-
 func (g *game) level() int {
-	return min(maxLevel, 1+g.lines/linesPerLevel)
+	return min(maxLevel, 1+g.lines/10)
 }
 
 func (g *game) interval(now time.Time) time.Duration {

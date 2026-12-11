@@ -27,7 +27,6 @@ type savedGame struct {
 	Clearing                          [boardHeight]bool
 	ClearFrame                        int
 	Lock, Spawn, Drop                 *time.Duration
-	TouchSideBufferUsed               bool `json:",omitempty"`
 	Fall                              time.Duration
 	Economy                           *runEconomy `json:",omitempty"`
 }
@@ -47,7 +46,7 @@ func (g *game) snapshot(now, fallAt time.Time) savedGame {
 		Version: saveVersion, Economy: g.economySnapshot(), Mode: g.mode, Board: g.board, ID: g.current.id,
 		Origin: [2]int{g.current.origin.x, g.current.origin.y}, Next: g.next, Bag: g.bag, CurrentPower: g.currentPower, NextPower: g.nextPower,
 		Score: g.score, Lines: g.lines, Streak: g.streak, ComboMisses: g.comboMisses,
-		Clearing: g.clearing, ClearFrame: g.clearFrame, Lock: offset(g.lockAt, g.maxLockDelay()), TouchSideBufferUsed: g.touchSideBufferUsed,
+		Clearing: g.clearing, ClearFrame: g.clearFrame, Lock: offset(g.lockAt, lockDelay),
 		Spawn: offset(g.spawnAt, spawnDelay), Fall: min(time.Second, max(0, fallAt.Sub(now))),
 	}
 	if g.dropping() {
@@ -141,11 +140,10 @@ func (s savedGame) restore(now time.Time) *game {
 	} else if s.ClearFrame != 0 {
 		return nil
 	}
-	g.touchSideBufferUsed = s.TouchSideBufferUsed
 	for _, pair := range []struct {
 		d   *time.Duration
 		max time.Duration
-	}{{s.Lock, g.maxLockDelay()}, {s.Spawn, spawnDelay}, {s.Drop, dropDuration}} {
+	}{{s.Lock, lockDelay}, {s.Spawn, spawnDelay}, {s.Drop, dropDuration}} {
 		if pair.d != nil {
 			if *pair.d < 0 || *pair.d > pair.max {
 				return nil

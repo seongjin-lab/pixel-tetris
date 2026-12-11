@@ -45,9 +45,6 @@ func TestCoinFollowsRotatingCellAndAwardsOnlyOnResolvedRow(t *testing.T) {
 	if copy.economy.Earned != 1 || copy.economy.Coins[y][x] {
 		t.Fatal("line did not pay exactly once after resume")
 	}
-	if len(copy.coinPickups) != 1 || copy.coinPickups[0] != y*boardWidth+x {
-		t.Fatalf("pickup should retain the coin's pre-clear position: %v", copy.coinPickups)
-	}
 }
 
 func TestEconomyBombDestroysCoinWithoutCreditAndChains(t *testing.T) {
@@ -67,7 +64,7 @@ func TestEconomyBombDestroysCoinWithoutCreditAndChains(t *testing.T) {
 
 func TestEconomySwapChangesOnlyPreviewAndRejectsChallenge(t *testing.T) {
 	now := time.Unix(1, 0)
-	g := newGameInMode(mixMode)
+	g := newGame()
 	g.economy = &runEconomy{RNG: 1, Countdown: 5}
 	current, next := g.current, g.next
 	if !g.useItemSwap(now) || current != g.current || next == g.next {
@@ -121,39 +118,8 @@ func TestCoinMovesWithCompactionAndBombClearDoesNotPayDestroyedCoin(t *testing.T
 	for g.clearCount != 0 {
 		g.advanceClear(now)
 	}
-	if len(g.coinPickups) != 0 {
-		t.Fatal("destroyed coin must not produce a pickup effect")
-	}
 	if g.economy.Earned != 0 || g.economy.Coins[19][5] || g.economy.Coins[17][9] ||
 		!g.economy.Coins[18][9] || g.board[18][9] != 4 {
 		t.Fatalf("bomb credit or coin compaction incorrect: %+v", g.economy)
-	}
-}
-
-func TestItemsOnlyAllowedInArcade(t *testing.T) {
-	now := time.Unix(1, 0)
-	g := newGame()
-	g.enableEconomy()
-	g.board[18][5] = 4
-	next, board := g.next, g.board
-	if g.canUseItem(now) || g.useItemSwap(now) {
-		t.Fatal("Classic allowed item swap")
-	}
-	if _, ok := g.useItemBomb(now); ok || g.next != next || g.board != board {
-		t.Fatal("Classic item use mutated the game")
-	}
-}
-
-func TestLevelProgressStopsAtTen(t *testing.T) {
-	g := newGame()
-	for _, row := range []struct{ lines, level, progress, step int }{
-		{0, 1, 0, 10}, {9, 1, 9, 10}, {10, 2, 0, 10}, {89, 9, 9, 10},
-		{90, 10, 10, 10}, {100, 10, 10, 10}, {171, 10, 10, 10},
-	} {
-		g.lines = row.lines
-		p, s := g.levelProgress()
-		if g.level() != row.level || p != row.progress || s != row.step {
-			t.Fatalf("lines %d: level=%d progress=%d/%d", row.lines, g.level(), p, s)
-		}
 	}
 }
