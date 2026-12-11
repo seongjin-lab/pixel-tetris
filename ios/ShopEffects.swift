@@ -79,9 +79,11 @@ struct ShopBombFlight: View {
 
 /// Scales with its parent cell without softening the coin's silhouette.
 struct CoinTileMark: View {
+    var lcd = false
+
     var body: some View {
         Canvas { context, size in
-            let pixel = min(size.width, size.height) / 12
+            let pixel = min(size.width, size.height) / (lcd ? 8.5 : 12)
             guard pixel > 0 else { return }
             var grid = context
             grid.translateBy(x: size.width / 2 - 3.5 * pixel, y: size.height / 2 - 3.5 * pixel)
@@ -95,7 +97,7 @@ struct CoinTileMark: View {
                 ".dsssd.",
                 "..ddd..",
             ], colors: [
-                "d": ArcadeSkin.color(0x533640), "h": ArcadeSkin.color(0xfff1ab),
+                "d": ArcadeSkin.color(lcd ? 0x172018 : 0x533640), "h": ArcadeSkin.color(lcd ? 0xfff9c6 : 0xfff1ab),
                 "f": ArcadeSkin.color(0xffd667), "g": ArcadeSkin.color(0xeaa948),
                 "s": ArcadeSkin.color(0xbb703d),
             ])

@@ -1,7 +1,7 @@
 import Foundation
 
 enum WalletProduct: String {
-    case swap, bomb, robot, cat, slime, secretTheme
+    case swap, bomb, robot, cat, slime, secretTheme, brickTheme
     case trailWhite, trailMint, trailEmber, trailPrism
 
     var trail: TrailSkin? { TrailSkin(rawValue: rawValue) }
@@ -43,6 +43,50 @@ struct PixelWallet: Codable, Equatable {
     private var unlockedTrails: Set<TrailSkin>?
     private var selectedTrail: TrailSkin?
     private var personalBetaCoinsClaimed: Bool?
+
+    private var purchasedBrick: Bool?
+    private var selectedBrick: Bool?
+    var ownsBrick: Bool { purchasedBrick == true }
+    var brickEquipped: Bool { ownsBrick && selectedBrick == true }
+
+    mutating func keepLegacyBrick() {
+        guard !ownsBrick else { return }
+        purchasedBrick = true
+        selectTheme(.brickTheme)
+    }
+
+    @discardableResult
+    mutating func setBrickEquipped(_ enabled: Bool) -> Bool {
+        guard !enabled || ownsBrick else { return false }
+        selectedBrick = enabled
+        if enabled { secretEquipped = false }
+        return true
+    }
+
+    mutating func selectTheme(_ theme: WalletProduct?) {
+        switch theme {
+        case .brickTheme: _ = setBrickEquipped(true)
+        case .secretTheme where secretUnlocked:
+            selectedBrick = false
+            secretEquipped = true
+        case nil:
+            selectedBrick = false
+            secretEquipped = false
+        default: break
+        }
+    }
+
+    func owns(_ product: WalletProduct) -> Bool {
+        if let skin = product.trail { return ownsTrail(skin) }
+        switch product {
+        case .robot: return true
+        case .cat: return catUnlocked
+        case .slime: return slimeUnlocked
+        case .secretTheme: return secretUnlocked
+        case .brickTheme: return ownsBrick
+        default: return false
+        }
+    }
 
     var trailSkin: TrailSkin {
         guard let selectedTrail, ownsTrail(selectedTrail) else { return .white }
@@ -128,7 +172,12 @@ struct PixelWallet: Codable, Equatable {
             equipped = product.rawValue
             return true
         case .secretTheme where secretUnlocked:
-            secretEquipped.toggle()
+            if secretEquipped { selectTheme(nil) }
+            else { selectTheme(.secretTheme) }
+            return true
+        case .brickTheme where ownsBrick:
+            if brickEquipped { selectTheme(nil) }
+            else { selectTheme(.brickTheme) }
             return true
         default:
             break
@@ -140,7 +189,8 @@ struct PixelWallet: Codable, Equatable {
         case .bomb: bombs += 1
         case .cat: catUnlocked = true; equipped = product.rawValue
         case .slime: slimeUnlocked = true; equipped = product.rawValue
-        case .secretTheme: secretUnlocked = true; secretEquipped = true
+        case .secretTheme: secretUnlocked = true; selectTheme(.secretTheme)
+        case .brickTheme: purchasedBrick = true; selectTheme(.brickTheme)
         case .robot, .trailWhite, .trailMint, .trailEmber, .trailPrism: break
         }
         return true

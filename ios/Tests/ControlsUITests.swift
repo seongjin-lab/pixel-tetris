@@ -17,6 +17,49 @@ final class ControlsUI: XCTestCase {
     }
 #endif
 
+
+    func testProfileBrickShopAndHomeLayout() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages", "(ko)", "-tutorialFinishedV1", "YES", "-lastPlayedHomeModeV1", "versus"]
+        app.launch()
+        let help = app.buttons["home-help"]
+        XCTAssertTrue(help.waitForExistence(timeout: 7))
+        XCTAssertLessThan(help.frame.minX, 32)
+        let logo = app.descendants(matching: .any)["home-logo"].firstMatch
+        XCTAssertGreaterThan(logo.frame.width, app.frame.width * 0.80)
+        XCTAssertTrue(app.buttons["home-versus"].waitForExistence(timeout: 4))
+        let preview = XCTAttachment(screenshot: app.screenshot()); preview.name = "Centered versus boards and larger wordmark"; preview.lifetime = .keepAlways; add(preview)
+
+        app.buttons["home-shop"].tap()
+        let brick = app.buttons["shop-product-brickTheme"]
+        for _ in 0..<6 where !brick.isHittable { app.swipeUp() }
+        XCTAssertTrue(brick.isHittable)
+        XCTAssertTrue(brick.label.contains("45"))
+        brick.tap()
+        XCTAssertFalse(brick.label.contains("45"))
+        app.buttons["shop-close"].tap()
+        app.buttons["home-profile"].tap()
+        let close = app.buttons["profile-close"]
+        XCTAssertTrue(close.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["게임 통계"].exists)
+        let brickOwned = app.buttons["profile-equip-brickTheme"]
+        XCTAssertTrue(brickOwned.exists)
+        XCTAssertTrue(brickOwned.isSelected)
+        app.buttons["profile-equip-standard"].tap()
+        XCTAssertFalse(brickOwned.isSelected)
+        brickOwned.tap()
+        XCTAssertTrue(brickOwned.isSelected)
+        let profile = XCTAttachment(screenshot: app.screenshot()); profile.name = "Profile stats and purchased Brick theme"; profile.lifetime = .keepAlways; add(profile)
+        close.tap()
+
+        app.buttons["home-mode-classic"].tap()
+        let start = app.buttons["start"]
+        XCTAssertTrue(start.waitForExistence(timeout: 5))
+        let resume = app.buttons["resume"]
+        (resume.exists ? resume : start).tap()
+        XCTAssertTrue(app.descendants(matching: .any)["gameplay-coin-balance"].firstMatch.waitForExistence(timeout: 5))
+    }
+
     func testVisualBrickThemeCanBeEnabledAndSwitchedWithoutResettingGame() {
         let app = XCUIApplication()
         app.launchArguments = ["-AppleLanguages", "(ko)", "-tutorialFinishedV1", "YES", "-lastPlayedHomeModeV1", "classic"]
@@ -361,6 +404,56 @@ final class ControlsUI: XCTestCase {
         add(screenshot)
     }
 
+    func testHomeBestRecordsUseReadableSizing() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages", "(ko)", "-tutorialFinishedV1", "YES", "-lastPlayedHomeModeV1", "classic",
+                               "-classicLineBestV1", "123456", "-arcadeLineBestV1", "1234567"]
+        app.launch()
+        for (mode, id, digits) in [("classic", "start-best", "123456"), ("arcade", "startMix-best", "1234567")] {
+            if mode == "arcade" { app.buttons["home-mode-arcade"].tap() }
+            let best = app.descendants(matching: .any)[id].firstMatch
+            let title = app.staticTexts["home-mode-title-" + mode]
+            XCTAssertTrue(best.waitForExistence(timeout: 7))
+            XCTAssertTrue(title.exists)
+            XCTAssertTrue(best.label.contains("최고 기록"))
+            XCTAssertTrue(best.label.filter { $0.isNumber }.hasSuffix(digits))
+            XCTAssertGreaterThan(best.frame.height, 41, "The record label and score should occupy at least two readable lines")
+            XCTAssertGreaterThan(best.frame.minX, title.frame.maxX)
+            let shot = XCTAttachment(screenshot: app.screenshot())
+            shot.name = "Larger home best record - " + mode
+            shot.lifetime = .keepAlways
+            add(shot)
+        }
+    }
+
+    func testHomeKeycapHasColoredLowerEdge() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages", "(ko)", "-tutorialFinishedV1", "YES", "-lastPlayedHomeModeV1", "classic"]
+        app.launch()
+        let shop = app.buttons["home-shop"]
+        XCTAssertTrue(shop.waitForExistence(timeout: 7))
+        let bitmap = try XCTUnwrap(shop.screenshot().image.cgImage)
+        func rgb(_ vertical: Double) throws -> [Int] {
+            let point = CGRect(x: bitmap.width / 2, y: Int(Double(bitmap.height) * vertical), width: 1, height: 1)
+            let sample = try XCTUnwrap(bitmap.cropping(to: point))
+            var bytes = [UInt8](repeating: 0, count: 4)
+            bytes.withUnsafeMutableBytes { buffer in
+                let context = CGContext(data: buffer.baseAddress, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                                        space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+                context?.draw(sample, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+            }
+            return bytes.map(Int.init)
+        }
+        let face = try rgb(0.19)
+        let lowerEdge = try rgb(0.81)
+        XCTAssertGreaterThan(lowerEdge[0] - face[0], 28, "Amber should stand out on the lower edge, not the key face")
+        XCTAssertGreaterThan(lowerEdge[0] - lowerEdge[1], 12)
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "2C low keycaps with book icon"
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
+
     func testHomeHeaderIconsAreEqualSizeAndOpenTheirScreens() {
         let app = XCUIApplication()
         app.launchArguments = ["-AppleLanguages", "(ko)", "-tutorialFinishedV1", "YES", "-lastPlayedHomeModeV1", "classic"]
@@ -369,20 +462,21 @@ final class ControlsUI: XCTestCase {
         let help = app.buttons["home-help"]
         let settings = app.buttons["home-settings"]
         XCTAssertTrue(help.waitForExistence(timeout: 6))
-        XCTAssertTrue(help.isHittable && shop.isHittable && settings.isHittable)
+        let profile = app.buttons["home-profile"]
+        XCTAssertTrue(help.isHittable && shop.isHittable && settings.isHittable && profile.isHittable)
         let logo = app.descendants(matching: .any)["home-logo"].firstMatch
         XCTAssertTrue(logo.exists)
         XCTAssertEqual(logo.frame.width / logo.frame.height, 188.0 / 41.0, accuracy: 0.15)
-        for item in [shop, help, settings] {
+        for item in [shop, help, profile, settings] {
             XCTAssertEqual(item.frame.width, 44, accuracy: 1)
             XCTAssertEqual(item.frame.height, 44, accuracy: 1)
             XCTAssertEqual(item.frame.midY, settings.frame.midY, accuracy: 1)
         }
-        XCTAssertGreaterThan(help.frame.midX, app.frame.midX)
+        XCTAssertLessThan(help.frame.midX, app.frame.midX)
         XCTAssertLessThan(help.frame.midX, settings.frame.midX)
         XCTAssertEqual(shop.label, "상점")
         let preview = XCTAttachment(screenshot: app.screenshot())
-        preview.name = "Matching top right menu icons"
+        preview.name = "Matching home menu icons"
         preview.lifetime = .keepAlways
         add(preview)
 

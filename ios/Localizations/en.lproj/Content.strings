@@ -107,3 +107,17 @@
 "항구" = "Harbor";
 "히든 테마" = "Hidden Theme";
 "히든 테마 적용" = "Apply Hidden Theme";
+
+"내 정보" = "Profile";
+"게임 통계" = "Game stats";
+"화면 테마" = "Display theme";
+"클래식 최고 기록" = "Classic best";
+"아케이드 최고 기록" = "Arcade best";
+"챌린지 클리어" = "Challenges cleared";
+"누적 삭제 줄" = "Total lines cleared";
+"종료한 게임" = "Games finished";
+"누적 줄과 종료 횟수는 이 업데이트부터 클래식·아케이드에서 기록해요." = "Line and game totals count Classic and Arcade play from this update onward.";
+"브릭게임" = "Brick Game";
+"클래식·아케이드용 흑백 LCD 테마" = "Monochrome LCD theme for Classic and Arcade";
+"%@ 적용" = "Apply %@";
+"닫기" = "Close";

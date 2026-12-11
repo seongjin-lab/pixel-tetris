@@ -27,6 +27,7 @@ targets:
       - PixelVersusSession.swift
       - PixelWallet.swift
       - StoreView.swift
+      - ProfileView.swift
       - ShopEffects.swift
       - BoardSwipe.swift
       - PixelGamepad.swift
@@ -58,7 +59,7 @@ targets:
         # Reassess this setting if the app adds encryption or third-party networking.
         INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
         INFOPLIST_FILE: PixelTetrisInfo.plist
-        CURRENT_PROJECT_VERSION: "111"
+        CURRENT_PROJECT_VERSION: "114"
         MARKETING_VERSION: "0.4.2"
         SWIFT_OBJC_BRIDGING_HEADER: "$(SRCROOT)/Bridge.h"
         OTHER_LDFLAGS:

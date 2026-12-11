@@ -1,7 +1,7 @@
 import SwiftUI
 
 enum ShopProduct: String, CaseIterable, Identifiable {
-    case swap, bomb, robot, cat, slime, secretTheme
+    case swap, bomb, robot, cat, slime, secretTheme, brickTheme
     case trailWhite, trailMint, trailEmber, trailPrism
 
     var trail: TrailSkin? { TrailSkin(rawValue: rawValue) }
@@ -16,6 +16,7 @@ enum ShopProduct: String, CaseIterable, Identifiable {
         case .cat: L10n.content("고양이")
         case .slime: L10n.content("슬라임")
         case .secretTheme: L10n.content("히든 테마")
+        case .brickTheme: L10n.content("브릭게임")
         case .trailWhite: L10n.content("기본 흰 선")
         case .trailMint: L10n.content("민트 리본")
         case .trailEmber: L10n.content("불씨")
@@ -31,6 +32,7 @@ enum ShopProduct: String, CaseIterable, Identifiable {
         case .cat: 24
         case .slime: 38
         case .secretTheme: 55
+        case .brickTheme: 45
         case .trailWhite, .trailMint, .trailEmber, .trailPrism: trail?.price ?? 0
         }
     }
@@ -43,6 +45,7 @@ enum ShopProduct: String, CaseIterable, Identifiable {
         case .cat: L10n.content("고양이 캐릭터로 바꿔요.")
         case .slime: L10n.content("슬라임 캐릭터로 바꿔요.")
         case .secretTheme: L10n.content("새 배경과 숨겨진 챌린지 10개가 열려요.")
+        case .brickTheme: L10n.content("클래식·아케이드용 흑백 LCD 테마")
         case .trailWhite: L10n.content("흰 선과 작은 불티")
         case .trailMint: L10n.content("두 가닥의 차가운 빛이 나란히 흘러요.")
         case .trailEmber: L10n.content("주황빛 선 뒤로 작은 픽셀 불씨가 튀어요.")
@@ -50,7 +53,7 @@ enum ShopProduct: String, CaseIterable, Identifiable {
         }
     }
 
-    fileprivate var tint: Color {
+    var tint: Color {
         switch self {
         case .swap: ArcadeSkin.color(0x88E8D6)
         case .bomb: ArcadeSkin.color(0xFF9C83)
@@ -58,6 +61,7 @@ enum ShopProduct: String, CaseIterable, Identifiable {
         case .cat: ArcadeSkin.color(0xFFD49B)
         case .slime: ArcadeSkin.color(0xA8EA8F)
         case .secretTheme: ArcadeSkin.color(0xDBA7FA)
+        case .brickTheme: BrickLCDTheme.screen
         case .trailWhite: ArcadeSkin.ink
         case .trailMint: ArcadeSkin.color(0x8cefd9)
         case .trailEmber: ArcadeSkin.color(0xffb078)
@@ -85,6 +89,7 @@ enum ShopProduct: String, CaseIterable, Identifiable {
         case .secretTheme:
             ["..........",".....H....","....H#H...","...H###H..","..H#####H.",
              ".H###*###H","..H#####H.","...H###H..","....H#H...",".....H...."]
+        case .brickTheme: ["..........",".########.",".#HHHHHH#.",".#H**HHH#.",".#HH***H#.",".#HHHHHH#.",".########.",".#...#..#.",".###...##.",".........."]
         case .trailWhite, .trailMint, .trailEmber, .trailPrism: []
         }
     }
@@ -111,7 +116,7 @@ struct PixelShopView: View {
                     walletCard
                     products(L10n.content("소모품"), number: "01", detail: L10n.content("아케이드에서만 쓸 수 있어요."), items: [.swap, .bomb])
                     products(L10n.content("캐릭터"), number: "02", detail: L10n.content("한 번 해금하면 언제든 장착할 수 있어요."), items: [.robot, .cat, .slime])
-                    products(L10n.content("특별 보상"), number: "03", detail: L10n.content("코인으로 테마 해금"), items: [.secretTheme])
+                    products(L10n.content("특별 보상"), number: "03", detail: L10n.content("코인으로 테마 해금"), items: [.brickTheme, .secretTheme])
                     products(L10n.content("터치 궤적"), number: "04", detail: L10n.content("터치 조작에서만 보여요. 해금한 스킨은 무료로 다시 장착할 수 있어요."),
                              items: [.trailWhite, .trailMint, .trailEmber, .trailPrism])
                 }
@@ -279,6 +284,9 @@ struct PixelShopView: View {
             if wallet.trailSkin == skin { return .equipped }
             if wallet.ownsTrail(skin) { return .equip }
             return wallet.coins >= item.price ? .buy : .insufficient
+        case .brickTheme:
+            if wallet.ownsBrick { return wallet.brickEquipped ? .themeOff : .themeOn }
+            return wallet.coins >= item.price ? .buy : .insufficient
         case .secretTheme:
             if wallet.secretUnlocked { return wallet.secretEquipped ? .themeOff : .themeOn }
             return wallet.coins >= item.price ? .buy : .insufficient
@@ -333,7 +341,7 @@ struct PixelShopView: View {
         case .insufficient: L10n.content("%@, %lld코인 필요. 코인 부족", item.title, Int64(item.price))
         case .equip: L10n.content("%@ 장착", item.title)
         case .equipped: L10n.content("%@ 장착 중", item.title)
-        case .themeOn: L10n.content("히든 테마 적용")
+        case .themeOn: L10n.content("%@ 적용", item.title)
         case .themeOff: L10n.content("기본 테마로 변경")
         }
     }

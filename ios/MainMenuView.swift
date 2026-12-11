@@ -47,7 +47,7 @@ enum HomeMode: Int, CaseIterable, Identifiable {
         switch self {
         case .classic: ArcadeSkin.color(0x80ebcf)
         case .arcade: ArcadeSkin.amber
-        case .challenge: ArcadeSkin.color(0x9ddaef)
+        case .challenge: ArcadeSkin.color(0xff746d)
         case .versus: ArcadeSkin.lilac
         }
     }
@@ -76,6 +76,7 @@ struct MainMenuView: View {
     let onVersus: () -> Void
     let coins: Int
     let onShop: () -> Void
+    let onProfile: () -> Void
 
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -90,7 +91,9 @@ struct MainMenuView: View {
                 .padding(.top, 3)
 
             HomeWordmark()
-                .frame(width: 188, height: 41)
+                .aspectRatio(23.0 / 5, contentMode: .fit)
+                .frame(maxWidth: 415)
+                .padding(.horizontal, 24)
                 .padding(.top, 10)
                 .padding(.bottom, 15)
                 .accessibilityElement(children: .ignore)
@@ -154,8 +157,9 @@ struct MainMenuView: View {
 
     private var header: some View {
         HStack(spacing: 7) {
-            HStack(spacing: 6) {
-                CoinTileMark().frame(width: 16, height: 16).accessibilityHidden(true)
+            headerButton("book.closed", label: L10n.home("게임 방법"), id: "home-help", tint: ArcadeSkin.lilac, action: onHelp)
+            HStack(spacing: 4) {
+                CoinTileMark().frame(width: 27, height: 27).accessibilityHidden(true)
                 Text(coins, format: .number)
                     .font(.system(size: 15, weight: .heavy, design: .monospaced))
                     .lineLimit(1).minimumScaleFactor(0.8)
@@ -168,7 +172,7 @@ struct MainMenuView: View {
             Spacer(minLength: 0)
             HStack(spacing: 5) {
                 headerButton("storefront", label: L10n.home("상점"), id: "home-shop", tint: ArcadeSkin.amber, action: onShop)
-                headerButton("book.closed", label: L10n.home("게임 방법"), id: "home-help", tint: ArcadeSkin.lilac, action: onHelp)
+                headerButton("person.crop.circle", label: L10n.content("내 정보"), id: "home-profile", tint: ArcadeSkin.color(0xa5e9d6), action: onProfile)
                 headerButton("gearshape", label: L10n.home("환경설정"), id: "home-settings", tint: ArcadeSkin.ink, action: onSettings)
             }
         }
@@ -176,16 +180,12 @@ struct MainMenuView: View {
 
     private func headerButton(_ icon: String, label: String, id: String, tint: Color,
                               action: @escaping () -> Void) -> some View {
-        let tile = PixelCorner(step: 2)
-        return Button(action: action) {
+        Button(action: action) {
             Image(systemName: icon)
-                .font(.system(size: 18, weight: .semibold))
+                .font(.system(size: 17, weight: .semibold))
                 .foregroundStyle(tint)
-                .frame(width: 44, height: 44)
-                .background { tile.fill(ArcadeSkin.color(0x201729)) }
-                .overlay { tile.strokeBorder(ArcadeSkin.seam.opacity(0.42), lineWidth: 1).allowsHitTesting(false) }
         }
-        .buttonStyle(HomePressStyle())
+        .buttonStyle(HomeKeycapStyle(tint: tint))
         .accessibilityLabel(label)
         .accessibilityIdentifier(id)
     }
@@ -227,6 +227,9 @@ struct MainMenuView: View {
                         Spacer(minLength: 0)
                         if mode == .classic || mode == .arcade {
                             bestRecord(mode)
+                                .frame(maxWidth: proxy.size.width * 0.43, alignment: .trailing)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .layoutPriority(1)
                         }
                     }
                     Text(mode.detail)
@@ -253,13 +256,16 @@ struct MainMenuView: View {
     private func bestRecord(_ mode: HomeMode) -> some View {
         VStack(alignment: .trailing, spacing: 2) {
             Text(L10n.home("최고 기록"))
-                .font(.caption2.weight(.medium))
-                .foregroundStyle(ArcadeSkin.ink.opacity(0.68))
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(ArcadeSkin.ink.opacity(0.90))
+                .lineLimit(1).minimumScaleFactor(0.70)
             Text(mode == .classic ? classicBest : arcadeBest, format: .number)
-                .font(.system(.caption, design: .monospaced, weight: .heavy))
+                .font(.system(size: 26, weight: .heavy, design: .monospaced))
+                .monospacedDigit()
                 .foregroundStyle(mode.accent)
+                .lineLimit(1).minimumScaleFactor(0.46)
         }
-        .lineLimit(1)
+        .shadow(color: .black.opacity(0.65), radius: 2, y: 1)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier(mode == .classic ? "start-best" : "startMix-best")
     }
@@ -338,6 +344,35 @@ struct MainMenuView: View {
         .accessibilityIdentifier(id)
     }
 
+}
+
+/// Low 2C keycap: a neutral face moves over a fixed colored base.
+private struct HomeKeycapStyle: ButtonStyle {
+    let tint: Color
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func makeBody(configuration: Configuration) -> some View {
+        let key = PixelCorner(step: 2)
+        return ZStack {
+            key.fill(.black.opacity(0.75))
+                .frame(width: 38, height: 29).offset(y: 5)
+            key.fill(tint.opacity(0.48))
+                .frame(width: 38, height: 29).offset(y: 4)
+            ZStack(alignment: .top) {
+                key.fill(ArcadeSkin.color(configuration.isPressed ? 0x32283c : 0x211a2b))
+                Rectangle().fill(tint.opacity(0.17)).frame(height: 1).padding(.horizontal, 1)
+                key.strokeBorder(.black.opacity(0.28), lineWidth: 0.7)
+                configuration.label.frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            .frame(width: 38, height: 29)
+            .clipShape(key)
+            .offset(y: configuration.isPressed ? 4 : 0)
+        }
+        .offset(y: -2)
+        .frame(width: 44, height: 44)
+        .contentShape(Rectangle())
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.10), value: configuration.isPressed)
+    }
 }
 
 private struct HomePressStyle: ButtonStyle {

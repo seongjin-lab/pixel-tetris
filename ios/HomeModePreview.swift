@@ -38,7 +38,7 @@ struct HomeModePreview: View {
     private enum Tint {
         static let classic = ArcadeSkin.color(0x26c6da)
         static let arcade = ArcadeSkin.color(0xffbd58)
-        static let challenge = ArcadeSkin.color(0xff6b37)
+        static let challenge = ArcadeSkin.color(0xf25354)
         static let versus = ArcadeSkin.color(0xb88cff)
     }
 
@@ -115,13 +115,15 @@ struct HomeModePreview: View {
         let paired = mode == .versus
         // Fill the card instead of floating a miniature board in the upper half.
         // Keep the pile and line clears in view by cropping a solo board from its top.
-        let fit = size.width * (paired ? 0.0445 : 0.096)
+        let fit = paired ? min(size.width * 0.0435, size.height * 0.043) : size.width * 0.096
         let cell = max(1, (fit * displayScale).rounded(.down) / displayScale)
         let gap = cell * 1.5
         let total = cell * (paired ? 20 : 10) + (paired ? gap : 0)
-        let top = size.height * 0.99 - cell * 20
+        // Keep both 10×20 boards square, centered behind the card's action.
+        // In a tall carousel card, bottom alignment left its entire upper half blank.
+        let top = paired ? (size.height - cell * 20) * 0.36 : size.height * 0.99 - cell * 20
         let left = (size.width - total) / 2
-        let fade = playing ? 0.1 + 0.9 * min(smooth(clamped(phase / 1.05)),
+        let fade = playing ? 0.3 + 0.7 * min(smooth(clamped(phase / 1.05)),
                                                  smooth(clamped((Self.loopDuration - phase) / 1.38))) : 1
         var drawing = context
         drawing.opacity = fade

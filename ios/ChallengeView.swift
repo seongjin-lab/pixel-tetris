@@ -64,6 +64,8 @@ struct ChallengeSelectView: View {
     let onExit: () -> Void
     let onPlay: (Int) -> Void
 
+    private let danger = HomeMode.challenge.accent
+
     private var visibleThemes: [ChallengeTheme] {
         ChallengeTheme.all.filter { secretUnlocked || $0.id != ChallengeTheme.secretID }
     }
@@ -82,7 +84,8 @@ struct ChallengeSelectView: View {
                         Image(systemName: "chevron.left")
                             .font(.system(size: 16, weight: .heavy))
                             .frame(width: 44, height: 44)
-                            .background { PixelCorner(step: 2).fill(ArcadeSkin.key.opacity(0.5)) }
+                            .foregroundStyle(danger)
+                            .background { PixelCorner(step: 2).fill(danger.opacity(0.12)) }
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(theme == nil ? L10n.content("메인 화면") : L10n.content("테마 선택"))
@@ -128,7 +131,7 @@ struct ChallengeSelectView: View {
         }
         .foregroundStyle(ArcadeSkin.ink)
         .scrollIndicators(.hidden)
-        .background(ArcadeSkin.backdrop.ignoresSafeArea())
+        .background(LinearGradient(colors: [ArcadeSkin.color(0x2b141d), ArcadeSkin.backdrop], startPoint: .top, endPoint: .bottom).ignoresSafeArea())
         .accessibilityIdentifier(theme == nil ? "challenge-theme-screen" : "challenge-stage-screen")
     }
 
@@ -165,7 +168,7 @@ struct ChallengeSelectView: View {
         }
         .frame(height: height)
         .clipShape(shape)
-        .overlay { shape.strokeBorder(theme.tint.opacity(0.48), lineWidth: 1).allowsHitTesting(false) }
+        .overlay { shape.strokeBorder(danger.opacity(0.48), lineWidth: 1).allowsHitTesting(false) }
         .contentShape(shape)
     }
 
@@ -183,9 +186,9 @@ struct ChallengeSelectView: View {
                     .font(.system(size: 9, weight: .heavy))
             }
             .frame(maxWidth: .infinity, minHeight: 60)
-            .foregroundStyle(available ? theme.tint : ArcadeSkin.ink.opacity(0.4))
-            .background { shape.fill(available ? theme.tint.opacity(done ? 0.12 : 0.21) : ArcadeSkin.well) }
-            .overlay { shape.strokeBorder(available ? theme.tint.opacity(0.55) : ArcadeSkin.seam.opacity(0.32), lineWidth: 1).allowsHitTesting(false) }
+            .foregroundStyle(available ? danger : ArcadeSkin.ink.opacity(0.4))
+            .background { shape.fill(available ? danger.opacity(done ? 0.12 : 0.21) : ArcadeSkin.well) }
+            .overlay { shape.strokeBorder(available ? danger.opacity(0.55) : ArcadeSkin.seam.opacity(0.32), lineWidth: 1).allowsHitTesting(false) }
         }
         .buttonStyle(.plain)
         .disabled(!available)

@@ -141,7 +141,7 @@ private struct PixelAppRoot: View {
         }
         .task {
             guard showLaunch else { return }
-            do { try await Task.sleep(for: .milliseconds(410)) } catch { return }
+            do { try await Task.sleep(for: .milliseconds(960)) } catch { return }
             withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15)) { showLaunch = false }
         }
     }
@@ -166,7 +166,11 @@ private struct GameView: View {
     @State private var frame: Frame?
     @State private var entryStarted: Date?
     @State private var selectedHomeMode = HomeMode.lastPlayed
-    @AppStorage("brickLCDThemeV1") private var brickLCDSelected = false
+    @AppStorage("brickLCDThemeV1") private var legacyBrickSelected = false
+    @AppStorage("profileLinesV1") private var profileLines = 0
+    @AppStorage("profileGamesV1") private var profileGames = 0
+    @State private var showingProfile = false
+    private var brickLCDSelected: Bool { wallet.brickEquipped }
     @AppStorage("tutorialFinishedV1") private var tutorialFinished = false
     @State private var didLoadLocalProgress = false
     @State private var tutorialLesson: FirstRunLesson?
@@ -266,6 +270,12 @@ private struct GameView: View {
                                 onBack: { versus.leave(notifyOpponent: false); showingVersus = false })
             } else if frame == nil && showingShop {
                 PixelShopView(wallet: wallet, onSelect: selectProduct, onClose: { showingShop = false })
+            } else if frame == nil && showingProfile {
+                ProfileView(wallet: wallet, classicBest: classicBest, arcadeBest: mixBest,
+                            progress: challengeProgress, lines: profileLines, games: profileGames,
+                            onTheme: { theme in updateWallet { $0.selectTheme(theme) } },
+                            onEquip: { guard let item = WalletProduct(rawValue: $0.rawValue), wallet.owns(item) else { return }; selectProduct($0) },
+                            onClose: { showingProfile = false })
             } else if frame == nil && showingChallenges {
                 ChallengeSelectView(themeID: $challengeThemeID, progress: challengeProgress,
                                     secretUnlocked: wallet.secretUnlocked,
@@ -281,7 +291,7 @@ private struct GameView: View {
                              onHelp: { requestedPopup = .help },
                              onChallenge: { showingChallenges = true },
                              onVersus: { showingVersus = true },
-                             coins: wallet.coins, onShop: { showingShop = true })
+                             coins: wallet.coins, onShop: { showingShop = true }, onProfile: { showingProfile = true })
             } else {
                 gameplayScreen
             }
@@ -298,11 +308,13 @@ private struct GameView: View {
         .onAppear {
             wallet = (try? decoder.decode(PixelWallet.self, from: savedWallet)) ?? PixelWallet()
             updateWallet {
+                if legacyBrickSelected { $0.keepLegacyBrick() }
                 _ = $0.grantExistingChallenges(progress: challengeProgress)
                 #if PIXEL_PERSONAL_TEST_WALLET
                 _ = $0.grantPersonalBetaCoins()
                 #endif
             }
+            if legacyBrickSelected { legacyBrickSelected = false }
             let directory = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             if let directory {
                 let saveDir = directory.appendingPathComponent("pixel-tetris", isDirectory: true)
@@ -433,7 +445,7 @@ private struct GameView: View {
     private var chromeKey: Color { brickLCDActive ? BrickLCDTheme.chromeKey : ArcadeSkin.key }
     private var chromeEdge: Color { brickLCDActive ? BrickLCDTheme.chromeEdge : frameColor }
     private var chromeText: Color { brickLCDActive ? BrickLCDTheme.chromeText : ink }
-    private var chromeAccent: Color { brickLCDActive ? BrickLCDTheme.chromeAccent : accent }
+    private var chromeAccent: Color { brickLCDActive ? BrickLCDTheme.chromeAccent : frame?.challenge != nil ? HomeMode.challenge.accent : accent }
     private var chromeWell: Color { brickLCDActive ? BrickLCDTheme.chromeBack : well }
 
     private var gameplayScreen: some View {
@@ -464,7 +476,7 @@ private struct GameView: View {
                             if let challenge = frame?.challenge, let theme = challenge.theme {
                                 Text(L10n.game("%@ · %lld단계", theme.name, Int64(challenge.number)))
                                     .font(.system(.subheadline, design: .monospaced).weight(.heavy))
-                                    .foregroundStyle(theme.tint)
+                                    .foregroundStyle(chromeAccent)
                                     .lineLimit(1)
                                     .accessibilityIdentifier("challenge-current-stage")
                             } else if frame?.versus != nil {
@@ -473,7 +485,7 @@ private struct GameView: View {
                                     .foregroundStyle(ArcadeSkin.color(0x81e6cc))
                                     .accessibilityIdentifier("versus-match-active")
                             } else {
-                                if !brickLCDActive || frame?.mixed == true { gameplayItems }
+                                gameplayItems
                             }
                             Spacer(minLength: 0)
                             if frame?.versus != nil {
@@ -863,7 +875,7 @@ private struct GameView: View {
             Text(L10n.game("화면 테마")).font(.system(size: 13, weight: .semibold)).foregroundStyle(chromeText)
             HStack(spacing: 6) {
                 themeOption(L10n.game("기본 화면"), id: "theme-standard", brick: false)
-                themeOption(L10n.game("브릭게임"), id: "theme-brick", brick: true)
+                if wallet.ownsBrick { themeOption(L10n.game("브릭게임"), id: "theme-brick", brick: true) }
             }
             Text(L10n.game("클래식·아케이드에 적용")).font(.caption2).foregroundStyle(chromeText.opacity(0.69))
         }
@@ -874,7 +886,7 @@ private struct GameView: View {
     private func themeOption(_ title: String, id: String, brick: Bool) -> some View {
         let selected = brickLCDSelected == brick
         let color = brick ? BrickLCDTheme.screen : chromeAccent
-        return Button { brickLCDSelected = brick } label: {
+        return Button { updateWallet { _ = $0.setBrickEquipped(brick) } } label: {
             Text(title).font(.system(size: 12, weight: .heavy))
                 .lineLimit(1).minimumScaleFactor(0.65)
                 .frame(maxWidth: .infinity, minHeight: 38)
@@ -1075,14 +1087,14 @@ private struct GameView: View {
                     ? PixelBlockEntry.targetIndex(for: index, rowsUp: entryShift, cells: cells, active: active)
                     : index
                 if let position, (0..<200).contains(position) {
-                    CoinTileMark().frame(width: cell, height: cell)
+                    CoinTileMark(lcd: brickLCDActive).frame(width: cell, height: cell)
                         .offset(x: CGFloat(position % 10) * cell, y: CGFloat(position / 10) * cell)
                 }
             }
             if let drop = visibleFrame?.drop, let index = drop.coinIndex,
                drop.cells.indices.contains(index) {
                 let point = drop.cells[index]
-                CoinTileMark().frame(width: cell, height: cell)
+                CoinTileMark(lcd: brickLCDActive).frame(width: cell, height: cell)
                     .offset(x: CGFloat(point[0]) * cell, y: (CGFloat(point[1]) + drop.offset) * cell)
             }
         }
@@ -1163,7 +1175,7 @@ private struct GameView: View {
     private func handleVersusEvent(_ event: PixelVersusEvent) {
         switch event {
         case .started(let seed):
-            guard frame == nil, !showingShop, !showingChallenges, requestedPopup == nil,
+            guard frame == nil, !showingShop, !showingProfile, !showingChallenges, requestedPopup == nil,
                   scenePhase == .active else {
                 versus.leave()
                 return
@@ -1512,7 +1524,7 @@ private struct GameView: View {
     private var gameplayItems: some View {
         HStack(spacing: 7) {
             HStack(spacing: 4) {
-                CoinTileMark().frame(width: 17, height: 17).accessibilityHidden(true)
+                CoinTileMark(lcd: brickLCDActive).frame(width: 20, height: 20).accessibilityHidden(true)
                 Text(wallet.coins, format: .number).monospacedDigit()
                     .lineLimit(1).minimumScaleFactor(0.7)
             }
@@ -1667,6 +1679,13 @@ private struct GameView: View {
             blastBursts = []
             mascotReaction = nil
             mascotReactionUntil = .distantPast
+        }
+        if !newRun, lesson == nil, command != "finishTutorial", let previous,
+           updated.versus == nil, updated.challenge == nil,
+           previous.challenge == nil, previous.versus == nil, !previous.over {
+            let cleared = max(0, updated.lines - previous.lines)
+            if cleared > 0 { profileLines += cleared }
+            if updated.over { profileGames += 1 }
         }
         var visualDelay: TimeInterval = 0
         var coinGain = 0
