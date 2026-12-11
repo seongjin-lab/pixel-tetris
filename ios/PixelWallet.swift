@@ -142,7 +142,7 @@ struct PixelWallet: Codable, Equatable {
     @discardableResult
     mutating func grantExistingChallenges(progress: Int) -> Int {
         let oldBalance = coins
-        for theme in 0..<4 where theme < 3 || secretUnlocked {
+        for theme in 0..<3 {
             let cleared = min(10, (progress >> (theme * 4)) & 0xF)
             for level in 0..<cleared {
                 grantChallenge(stage: theme * 10 + level)

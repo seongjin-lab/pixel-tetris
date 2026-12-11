@@ -121,3 +121,11 @@
 "클래식·아케이드용 흑백 LCD 테마" = "Monochrome LCD theme for Classic and Arcade";
 "%@ 적용" = "Apply %@";
 "닫기" = "Close";
+
+"테마" = "Themes";
+"구매 확인" = "Confirm purchase";
+"구매" = "Buy";
+"%@에 %lld코인을 사용할까요?" = "Spend %2$lld coins on %1$@?";
+"%@ 테마" = "%@ theme";
+"%@ 테마 해금" = "%@ theme unlocked";
+"10단계 완료 보상: %@ 테마" = "Clear all 10 stages to unlock the %@ theme";

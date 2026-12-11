@@ -59,10 +59,10 @@ private struct Frame: Decodable {
     let endingBlocks: [EndingBlock]?
     let nextTiles: [Int]?
     let nextPower: Int?
-    let score, lines, level, combo, comboPoints, multi, linePoints: Int
+    let score, lines, level: Int
     let levelProgress, levelGoal: Int
     let levelMax: Bool
-    let paused, over, danger, bright: Bool
+    let paused, over, danger: Bool
     let sounds: [String]?
     let drop: DropFrame?
     let impact: ArcadeImpact?
@@ -222,7 +222,8 @@ private struct GameView: View {
     @AppStorage("pixelWalletV1") private var savedWallet = Data()
     @State private var wallet = PixelWallet()
     @State private var showingShop = false
-    @State private var stageCoinAward = 0
+    @AppStorage("equippedChapterThemeV1") private var chapterThemeID = -1
+    @State private var newlyUnlockedChapter: ChallengeTheme?
     @State private var coinFlashes: [CoinPickupFlash] = []
     @State private var coinFlashDeadline = Date.distantPast
     @State private var walletNotice: String?
@@ -273,12 +274,13 @@ private struct GameView: View {
             } else if frame == nil && showingProfile {
                 ProfileView(wallet: wallet, classicBest: classicBest, arcadeBest: mixBest,
                             progress: challengeProgress, lines: profileLines, games: profileGames,
-                            onTheme: { theme in updateWallet { $0.selectTheme(theme) } },
+                            chapterThemeID: equippedChapterTheme?.id,
+                            onTheme: { theme in chapterThemeID = -1; updateWallet { $0.selectTheme(theme) } },
+                            onChapterTheme: equipChapterTheme,
                             onEquip: { guard let item = WalletProduct(rawValue: $0.rawValue), wallet.owns(item) else { return }; selectProduct($0) },
                             onClose: { showingProfile = false })
             } else if frame == nil && showingChallenges {
                 ChallengeSelectView(themeID: $challengeThemeID, progress: challengeProgress,
-                                    secretUnlocked: wallet.secretUnlocked,
                                     onExit: { showingChallenges = false; challengeThemeID = nil },
                                     onPlay: startChallenge)
             } else if frame == nil && didLoadLocalProgress && !tutorialFinished {
@@ -569,7 +571,7 @@ private struct GameView: View {
                     Rectangle().fill(LinearGradient(colors: [ArcadeSkin.color(0x383a36), BrickLCDTheme.shellShade],
                                                     startPoint: .topLeading, endPoint: .bottomTrailing))
                 } else {
-                    Image(frame?.challenge?.theme?.artwork ?? (wallet.secretEquipped ? "SecretStation" : "DuskValley"))
+                    Image(frame?.challenge?.theme?.artwork ?? (soloChapterSkin?.artwork ?? "DuskValley"))
                         .resizable()
                         .interpolation(.none)
                         .scaledToFill()
@@ -686,7 +688,6 @@ private struct GameView: View {
             }
         case .settings:
             popupCard(L10n.game("환경설정"), icon: "gearshape.fill", id: "settings", close: { closeSettings() }) {
-                lcdThemeSetting
                 volumeSetting(L10n.game("배경음"), icon: "music.note", id: "settings-music-volume", value: $musicVolume)
                 volumeSetting(L10n.game("효과음"), icon: "speaker.wave.2.fill", id: "settings-effects-volume",
                               value: Binding(get: { soundEnabled ? effectsVolume : 0 }, set: {
@@ -746,11 +747,11 @@ private struct GameView: View {
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(ink.opacity(0.8))
                         .padding(.vertical, 3)
-                    if ended.won && stageCoinAward > 0 {
-                        Label(L10n.game("+%lld 코인", Int64(stageCoinAward)), systemImage: "centsign.circle.fill")
-                            .font(.subheadline.weight(.heavy).monospacedDigit())
-                            .foregroundStyle(gold)
-                            .accessibilityIdentifier("challenge-coin-reward")
+                    if let unlocked = newlyUnlockedChapter {
+                        Label(L10n.content("%@ 테마 해금", unlocked.name), systemImage: "checkmark.seal.fill")
+                            .font(.subheadline.weight(.heavy))
+                            .foregroundStyle(unlocked.tint)
+                            .accessibilityIdentifier("challenge-theme-reward")
                     }
                     if ended.won, let next = ended.nextStage {
                         settingsRow(L10n.game("다음 스테이지"), icon: "chevron.right", id: "challenge-next", prominent: true) {
@@ -817,16 +818,10 @@ private struct GameView: View {
                     .accessibilityIdentifier(id + "-title")
                 Spacer(minLength: 0)
                 if let close {
-                    Button(action: close) {
-                        Image(systemName: "xmark")
-                            .font(.system(size: 15, weight: .bold))
-                            .foregroundStyle(chromeText)
-                            .frame(width: 44, height: 44)
-                            .background { PixelCorner(step: 2).fill(chromeKey.opacity(0.55)) }
-                    }
-                    .buttonStyle(PixelButton())
-                    .accessibilityLabel(L10n.game("닫기"))
-                    .accessibilityIdentifier(id + "-close")
+                    PixelCloseButton(label: L10n.game("닫기"), id: id + "-close", tint: chromeText,
+                                     face: brickLCDActive ? chromeWell : ArcadeSkin.color(0x211a2b),
+                                     pressedFace: brickLCDActive ? chromeKey : ArcadeSkin.color(0x32283c),
+                                     action: close)
                 }
             }
             Rectangle().fill(chromeEdge.opacity(0.45)).frame(height: 1)
@@ -868,34 +863,6 @@ private struct GameView: View {
         resumeAfterSettings = false
         requestedPopup = nil
         if shouldResume { action("pause") }
-    }
-
-    private var lcdThemeSetting: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(L10n.game("화면 테마")).font(.system(size: 13, weight: .semibold)).foregroundStyle(chromeText)
-            HStack(spacing: 6) {
-                themeOption(L10n.game("기본 화면"), id: "theme-standard", brick: false)
-                if wallet.ownsBrick { themeOption(L10n.game("브릭게임"), id: "theme-brick", brick: true) }
-            }
-            Text(L10n.game("클래식·아케이드에 적용")).font(.caption2).foregroundStyle(chromeText.opacity(0.69))
-        }
-        .padding(8)
-        .background { PixelCorner(step: 2).fill(chromeKey.opacity(0.27)) }
-    }
-
-    private func themeOption(_ title: String, id: String, brick: Bool) -> some View {
-        let selected = brickLCDSelected == brick
-        let color = brick ? BrickLCDTheme.screen : chromeAccent
-        return Button { updateWallet { _ = $0.setBrickEquipped(brick) } } label: {
-            Text(title).font(.system(size: 12, weight: .heavy))
-                .lineLimit(1).minimumScaleFactor(0.65)
-                .frame(maxWidth: .infinity, minHeight: 38)
-                .foregroundStyle(selected ? chromeBack : chromeText)
-                .background { PixelCorner(step: 2).fill(selected ? color : chromeWell) }
-        }
-        .buttonStyle(PixelButton())
-        .accessibilityAddTraits(selected ? .isSelected : [])
-        .accessibilityIdentifier(id)
     }
 
     private func volumeSetting(_ title: String, icon: String, id: String, value: Binding<Double>) -> some View {
@@ -1138,7 +1105,6 @@ private struct GameView: View {
 
     private func startChallenge(_ stage: Int) {
         guard let theme = ChallengeTheme.theme(for: stage),
-              theme.id != ChallengeTheme.secretID || wallet.secretUnlocked,
               ChallengeProgress.unlocked(stage, in: challengeProgress) else { return }
         challengeThemeID = theme.id
         showingChallenges = true
@@ -1420,30 +1386,8 @@ private struct GameView: View {
                 Text(walletNotice)
                     .font(.system(size: 12, weight: .bold, design: .monospaced))
                     .foregroundStyle(gold)
-            } else if let frame, frame.comboPoints > 0 || frame.multi > 1 {
-                HStack(spacing: 8) {
-                    if frame.comboPoints > 0 {
-                        reward(L10n.game("%lld 콤보", Int64(frame.combo)), frame.comboPoints, chromeAccent, bright: frame.bright)
-                    }
-                    if frame.multi > 1 {
-                        reward(L10n.game("%lld줄 삭제", Int64(frame.multi)), frame.linePoints, gold, bright: frame.bright)
-                    }
-                }
             }
         }
-    }
-
-    private func reward(_ label: String, _ points: Int, _ tint: Color, bright: Bool) -> some View {
-        HStack(spacing: 5) {
-            Text(label)
-            Text("+\(points)").monospacedDigit()
-        }
-        .font(.system(size: 12, weight: .bold))
-        .foregroundStyle(bright ? chromeBack : tint)
-        .padding(6)
-        .frame(maxWidth: .infinity)
-        .background(bright ? tint : chromeWell)
-        .overlay { Rectangle().strokeBorder(tint, lineWidth: 1) }
     }
 
     private var acceptsTouch: Bool {
@@ -1479,11 +1423,10 @@ private struct GameView: View {
             Image(systemName: icon)
                 .font(.system(size: 16, weight: .heavy))
                 .foregroundStyle(chromeText)
-                .frame(width: 44, height: 44)
-                .background { PixelCorner(step: 2).fill(chromeKey) }
-                .overlay { PixelCorner(step: 2).strokeBorder(chromeEdge, lineWidth: 1) }
         }
-        .buttonStyle(PixelButton())
+        .buttonStyle(PixelIconKeycap(tint: chromeText,
+                                    face: brickLCDActive ? chromeWell : ArcadeSkin.color(0x211a2b),
+                                    pressedFace: brickLCDActive ? chromeKey : ArcadeSkin.color(0x32283c)))
         .accessibilityLabel(label)
     }
 
@@ -1493,7 +1436,7 @@ private struct GameView: View {
             BrickLCDTheme.tile(context, in: rect, id: id, scale: displayScale)
             return
         }
-        if let theme = frame?.challenge?.theme,
+        if let theme = frame?.challenge?.theme ?? soloChapterSkin,
            ChallengeBlockSkin.draw(context, in: rect, tile: id, theme: theme.id, scale: displayScale) {
             return
         }
@@ -1576,6 +1519,23 @@ private struct GameView: View {
     private func selectProduct(_ product: ShopProduct) {
         guard let walletProduct = WalletProduct(rawValue: product.rawValue) else { return }
         updateWallet { _ = $0.buy(walletProduct, cost: product.price) }
+        if product == .brickTheme && wallet.brickEquipped { chapterThemeID = -1 }
+    }
+
+    private var equippedChapterTheme: ChallengeTheme? {
+        guard ChallengeProgress.themeEarned(chapterThemeID, in: challengeProgress) else { return nil }
+        return ChallengeTheme.all.first { $0.id == chapterThemeID }
+    }
+
+    private var soloChapterSkin: ChallengeTheme? {
+        guard let frame, frame.challenge == nil, frame.versus == nil, tutorialLesson == nil else { return nil }
+        return equippedChapterTheme
+    }
+
+    private func equipChapterTheme(_ id: Int) {
+        guard ChallengeProgress.themeEarned(id, in: challengeProgress) else { return }
+        updateWallet { $0.selectTheme(nil) }
+        chapterThemeID = id
     }
 
     private func showWalletNotice(_ message: String) {
@@ -1671,7 +1631,7 @@ private struct GameView: View {
             selectedHomeMode = playedMode
         }
         if newRun {
-            stageCoinAward = 0
+            newlyUnlockedChapter = nil
             coinFlashes.removeAll()
             walletNotice = nil
             bombFlight = nil
@@ -1701,7 +1661,6 @@ private struct GameView: View {
             updateWallet { coinGain = $0.collect(run: run, total: updated.coinsEarned ?? 0, mixed: updated.mixed) }
         }
         if coinGain > 0 {
-            showWalletNotice(L10n.game("+%lld 코인", Int64(coinGain)))
             let cells = (updated.coinPickups ?? []).filter { (0..<200).contains($0) }
             if !cells.isEmpty && !newRun {
                 let now = Date()
@@ -1737,10 +1696,15 @@ private struct GameView: View {
         } else if let challenge = updated.challenge {
             if challenge.won {
                 let progress = ChallengeProgress.markingCleared(challenge.stage, in: challengeProgress)
-                if progress != challengeProgress { challengeProgress = progress }
-                var added = 0
-                updateWallet { added = $0.grantChallenge(stage: challenge.stage) }
-                if added > 0 { stageCoinAward = added }
+                if progress != challengeProgress {
+                    if let theme = challenge.theme,
+                       !ChallengeProgress.themeEarned(theme.id, in: challengeProgress),
+                       ChallengeProgress.themeEarned(theme.id, in: progress) {
+                        newlyUnlockedChapter = theme
+                    }
+                    challengeProgress = progress
+                }
+                updateWallet { _ = $0.grantChallenge(stage: challenge.stage) }
             }
         } else if updated.mixed {
             if updated.score > mixBest { mixBest = updated.score }
@@ -1790,7 +1754,13 @@ private struct GameView: View {
 }
 
 struct PixelButton: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label.contentShape(Rectangle()).opacity(configuration.isPressed ? 0.7 : 1)
+        configuration.label
+            .contentShape(Rectangle())
+            .opacity(configuration.isPressed ? 0.78 : 1)
+            .scaleEffect(configuration.isPressed ? 0.985 : 1)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.10), value: configuration.isPressed)
     }
 }

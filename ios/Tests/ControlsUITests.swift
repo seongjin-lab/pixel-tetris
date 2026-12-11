@@ -18,6 +18,56 @@ final class ControlsUI: XCTestCase {
 #endif
 
 
+    func testPurchaseConfirmationAndChapterThemes() {
+        let app = XCUIApplication()
+        // Completed Harbor and Snow; Desert only at 9/10; old hidden progress must stay hidden.
+        app.launchArguments = ["-AppleLanguages", "(ko)", "-tutorialFinishedV1", "YES", "-lastPlayedHomeModeV1", "classic",
+                               "-challengeProgressV1", "43674"]
+        app.launch()
+        let shop = app.buttons["home-shop"]
+        XCTAssertTrue(shop.waitForExistence(timeout: 7))
+        shop.tap()
+        let swap = app.buttons["shop-product-swap"]
+        let balance = app.descendants(matching: .any)["shop-balance"].firstMatch
+        XCTAssertTrue(balance.exists)
+        let before = balance.label
+        swap.tap()
+        let confirm = app.alerts.firstMatch
+        XCTAssertTrue(confirm.waitForExistence(timeout: 3), "Spending coins must ask first")
+        guard confirm.exists else { return }
+        XCTAssertEqual(balance.label, before)
+        confirm.buttons["취소"].tap()
+        XCTAssertEqual(balance.label, before)
+        swap.tap()
+        XCTAssertTrue(confirm.waitForExistence(timeout: 3))
+        confirm.buttons["구매"].tap()
+        func coins(_ label: String) -> Int { Int(label.filter { $0.isNumber }) ?? -1 }
+        XCTAssertEqual(coins(balance.label), coins(before) - 4)
+        XCTAssertFalse(app.buttons["shop-product-secretTheme"].exists)
+        let shot = XCTAttachment(screenshot: app.screenshot()); shot.name = "Shop purchase confirmed once"; shot.lifetime = .keepAlways; add(shot)
+        app.scrollViews.firstMatch.swipeUp()
+        XCTAssertTrue(app.buttons["shop-close"].exists)
+        app.scrollViews.firstMatch.swipeLeft()
+        XCTAssertTrue(shop.waitForExistence(timeout: 4))
+        app.buttons["home-profile"].tap()
+        let harbor = app.buttons["profile-equip-chapter-0"]
+        XCTAssertTrue(harbor.waitForExistence(timeout: 4))
+        XCTAssertTrue(app.buttons["profile-equip-chapter-2"].exists)
+        XCTAssertFalse(app.buttons["profile-equip-chapter-1"].exists)
+        XCTAssertFalse(app.buttons["profile-equip-secretTheme"].exists)
+        harbor.tap()
+        XCTAssertTrue(harbor.isSelected)
+        XCTAssertFalse(confirm.exists, "Owned chapter theme must equip for free")
+        let profile = XCTAttachment(screenshot: app.screenshot()); profile.name = "Earned chapter themes in Profile"; profile.lifetime = .keepAlways; add(profile)
+        app.scrollViews.firstMatch.swipeLeft()
+        XCTAssertTrue(shop.waitForExistence(timeout: 4))
+        app.buttons["home-mode-challenge"].tap()
+        app.buttons["home-challenge"].tap()
+        XCTAssertTrue(app.buttons["challenge-theme-0"].exists)
+        XCTAssertTrue(app.buttons["challenge-theme-2"].exists)
+        XCTAssertFalse(app.buttons["challenge-theme-3"].exists)
+    }
+
     func testProfileBrickShopAndHomeLayout() {
         let app = XCUIApplication()
         app.launchArguments = ["-AppleLanguages", "(ko)", "-tutorialFinishedV1", "YES", "-lastPlayedHomeModeV1", "versus"]
@@ -36,6 +86,7 @@ final class ControlsUI: XCTestCase {
         XCTAssertTrue(brick.isHittable)
         XCTAssertTrue(brick.label.contains("45"))
         brick.tap()
+        app.alerts.firstMatch.buttons["구매"].tap()
         XCTAssertFalse(brick.label.contains("45"))
         app.buttons["shop-close"].tap()
         app.buttons["home-profile"].tap()
@@ -58,37 +109,6 @@ final class ControlsUI: XCTestCase {
         let resume = app.buttons["resume"]
         (resume.exists ? resume : start).tap()
         XCTAssertTrue(app.descendants(matching: .any)["gameplay-coin-balance"].firstMatch.waitForExistence(timeout: 5))
-    }
-
-    func testVisualBrickThemeCanBeEnabledAndSwitchedWithoutResettingGame() {
-        let app = XCUIApplication()
-        app.launchArguments = ["-AppleLanguages", "(ko)", "-tutorialFinishedV1", "YES", "-lastPlayedHomeModeV1", "classic"]
-        app.launch()
-        app.buttons["home-settings"].tap()
-        let tone = app.buttons["theme-brick"]
-        XCTAssertTrue(tone.waitForExistence(timeout: 5))
-        tone.tap()
-        app.buttons["settings-close"].tap()
-
-        let resume = app.buttons["resume"]
-        (resume.exists ? resume : app.buttons["start"]).tap()
-        let board = app.descendants(matching: .any)["arcade-board"].firstMatch
-        XCTAssertTrue(board.waitForExistence(timeout: 6))
-        XCTAssertFalse(app.staticTexts["brick-lcd-case"].exists, "Brick Game must not show an English title in the toolbar")
-        XCTAssertFalse(app.staticTexts["BRICK GAME"].exists)
-        let snapshot = XCTAttachment(screenshot: app.screenshot())
-        snapshot.name = "Brick Game LCD"
-        snapshot.lifetime = .keepAlways
-        add(snapshot)
-        let score = app.descendants(matching: .any)["hud-점수"].firstMatch
-        let before = score.label
-        app.buttons["hud-settings"].tap()
-        app.buttons["theme-standard"].tap()
-        app.buttons["settings-close"].tap()
-        XCTAssertEqual(score.label, before)
-        app.buttons["hud-settings"].tap()
-        app.buttons["settings-menu"].tap()
-        XCTAssertTrue(app.buttons["resume"].exists)
     }
 
     func testFirstLaunchTutorialContinuesSameClassicRun() {
@@ -475,6 +495,13 @@ final class ControlsUI: XCTestCase {
         XCTAssertLessThan(help.frame.midX, app.frame.midX)
         XCTAssertLessThan(help.frame.midX, settings.frame.midX)
         XCTAssertEqual(shop.label, "상점")
+        let copyright = app.staticTexts["home-copyright"]
+        let version = app.staticTexts["home-version"]
+        XCTAssertEqual(copyright.label, "© 2026 seongjin-lab")
+        XCTAssertTrue(version.label.hasPrefix("v") && version.label.contains("("))
+        XCTAssertLessThan(copyright.frame.midX, app.frame.midX)
+        XCTAssertGreaterThan(version.frame.midX, app.frame.midX)
+        XCTAssertGreaterThan(version.frame.minY, app.frame.height * 0.80)
         let preview = XCTAttachment(screenshot: app.screenshot())
         preview.name = "Matching home menu icons"
         preview.lifetime = .keepAlways
@@ -488,6 +515,8 @@ final class ControlsUI: XCTestCase {
         app.buttons["shop-close"].tap()
         settings.tap()
         XCTAssertTrue(app.staticTexts["settings-title"].exists)
+        XCTAssertFalse(app.buttons["theme-standard"].exists)
+        XCTAssertFalse(app.buttons["theme-brick"].exists)
     }
 
     func testLegacyKeypadPreferenceNoLongerChangesTouchControls() {

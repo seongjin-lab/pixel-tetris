@@ -8,12 +8,14 @@ struct ProfileView: View {
     let progress: Int
     let lines: Int
     let games: Int
+    let chapterThemeID: Int?
     let onTheme: (WalletProduct?) -> Void
+    let onChapterTheme: (Int) -> Void
     let onEquip: (ShopProduct) -> Void
     let onClose: () -> Void
 
     private let teal = ArcadeSkin.color(0xa5e9d6)
-    private var chapters: Int { wallet.secretUnlocked ? 4 : 3 }
+    private var chapters: Int { ChallengeTheme.all.count }
     private var cleared: Int {
         (0..<chapters).reduce(0) { $0 + ChallengeProgress.completed(progress, theme: $1) }
     }
@@ -26,14 +28,7 @@ struct ProfileView: View {
                     .foregroundStyle(teal)
                     .accessibilityAddTraits(.isHeader)
                 Spacer()
-                Button(action: onClose) {
-                    Image(systemName: "xmark").font(.system(size: 16, weight: .bold))
-                        .frame(width: 44, height: 44)
-                        .background(PixelCorner(step: 2).fill(ArcadeSkin.key))
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(L10n.content("닫기"))
-                .accessibilityIdentifier("profile-close")
+                PixelCloseButton(label: L10n.content("닫기"), id: "profile-close", action: onClose)
             }
             .padding(.horizontal, 18).padding(.vertical, 8)
             .frame(maxWidth: 500)
@@ -57,14 +52,14 @@ struct ProfileView: View {
                     }
                     section(L10n.content("화면 테마")) {
                         option(L10n.game("기본 화면"), icon: "rectangle.on.rectangle", tint: teal,
-                               selected: !wallet.brickEquipped && !wallet.secretEquipped, id: "standard") { onTheme(nil) }
+                               selected: !wallet.brickEquipped && chapterThemeID == nil, id: "standard") { onTheme(nil) }
                         if wallet.ownsBrick {
                             option(ShopProduct.brickTheme.title, icon: "square.grid.3x3.fill", tint: BrickLCDTheme.screen,
                                    selected: wallet.brickEquipped, id: "brickTheme") { onTheme(.brickTheme) }
                         }
-                        if wallet.secretUnlocked {
-                            option(ShopProduct.secretTheme.title, icon: "moon.stars", tint: ArcadeSkin.lilac,
-                                   selected: wallet.secretEquipped, id: "secretTheme") { onTheme(.secretTheme) }
+                        ForEach(ChallengeTheme.all.filter { ChallengeProgress.themeEarned($0.id, in: progress) }) { theme in
+                            option(L10n.content("%@ 테마", theme.name), icon: "flag.checkered", tint: theme.tint,
+                                   selected: chapterThemeID == theme.id, id: "chapter-\(theme.id)") { onChapterTheme(theme.id) }
                         }
                     }
                     section(L10n.content("캐릭터")) {
@@ -87,9 +82,10 @@ struct ProfileView: View {
                 .padding(.horizontal, 18).padding(.top, 8).padding(.bottom, 18)
                 .frame(maxWidth: 500).frame(maxWidth: .infinity)
             }
-            .scrollIndicators(.hidden)
+            .scrollIndicators(.visible)
         }
         .foregroundStyle(ArcadeSkin.ink)
+        .modifier(PixelBackSwipe(onBack: onClose))
         .background {
             LinearGradient(colors: [ArcadeSkin.color(0x161e25), ArcadeSkin.backdrop],
                            startPoint: .top, endPoint: .bottom).ignoresSafeArea()
@@ -143,7 +139,7 @@ struct ProfileView: View {
             .overlay { PixelCorner(step: 2).strokeBorder(tint.opacity(selected ? 0.55 : 0.20), lineWidth: 1) }
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PixelButton())
         .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityIdentifier("profile-equip-" + id)
     }

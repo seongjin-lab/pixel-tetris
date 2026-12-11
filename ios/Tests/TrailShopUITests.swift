@@ -22,6 +22,7 @@ final class TrailShopUI: XCTestCase {
         XCTAssertTrue(white.label.contains("장착 중"))
         XCTAssertTrue(mint.label.contains("12코인"))
         mint.tap()
+        app.alerts.firstMatch.buttons["구매"].tap()
         XCTAssertTrue(mint.label.contains("장착 중"))
         let paid = balance.label
         XCTAssertNotEqual(paid, before)

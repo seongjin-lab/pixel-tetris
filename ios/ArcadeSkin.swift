@@ -161,3 +161,71 @@ struct PixelNumber: View {
         .accessibilityLabel(Text(String(value)))
     }
 }
+
+
+/// Low 2C keycap: a neutral face moves over a fixed colored base.
+struct PixelIconKeycap: ButtonStyle {
+    let tint: Color
+    var face = ArcadeSkin.color(0x211a2b)
+    var pressedFace = ArcadeSkin.color(0x32283c)
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func makeBody(configuration: Configuration) -> some View {
+        let key = PixelCorner(step: 2)
+        return ZStack {
+            key.fill(.black.opacity(0.75))
+                .frame(width: 38, height: 29).offset(y: 5)
+            key.fill(tint.opacity(0.48))
+                .frame(width: 38, height: 29).offset(y: 4)
+            ZStack(alignment: .top) {
+                key.fill(configuration.isPressed ? pressedFace : face)
+                Rectangle().fill(tint.opacity(0.17)).frame(height: 1).padding(.horizontal, 1)
+                key.strokeBorder(.black.opacity(0.28), lineWidth: 0.7)
+                configuration.label.frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            .frame(width: 38, height: 29)
+            .clipShape(key)
+            .offset(y: configuration.isPressed ? 4 : 0)
+        }
+        .offset(y: -2)
+        .frame(width: 44, height: 44)
+        .contentShape(Rectangle())
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.10), value: configuration.isPressed)
+    }
+}
+
+/// Full-page navigation only. Mostly vertical drags belong to the scroll view.
+struct PixelBackSwipe: ViewModifier {
+    var enabled = true
+    let onBack: () -> Void
+
+    func body(content: Content) -> some View {
+        content
+            .contentShape(Rectangle())
+            .simultaneousGesture(DragGesture(minimumDistance: 24).onEnded { drag in
+                guard enabled, drag.translation.width <= -64,
+                      abs(drag.translation.width) > abs(drag.translation.height) * 1.55 else { return }
+                onBack()
+            })
+    }
+}
+
+struct PixelCloseButton: View {
+    let label: String
+    let id: String
+    var tint = ArcadeSkin.ink
+    var face = ArcadeSkin.color(0x211a2b)
+    var pressedFace = ArcadeSkin.color(0x32283c)
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "xmark")
+                .font(.system(size: 16, weight: .bold))
+                .foregroundStyle(tint)
+        }
+        .buttonStyle(PixelIconKeycap(tint: tint, face: face, pressedFace: pressedFace))
+        .accessibilityLabel(label)
+        .accessibilityIdentifier(id)
+    }
+}

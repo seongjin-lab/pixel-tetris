@@ -104,8 +104,13 @@ struct MainMenuView: View {
             carousel
 
             pagination
-                .padding(.top, 7)
-                .padding(.bottom, 8)
+                .padding(.top, 6)
+                .padding(.bottom, 1)
+
+            homeFooter
+                .frame(maxWidth: 456)
+                .padding(.horizontal, 18)
+                .padding(.bottom, 5)
 
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -118,6 +123,25 @@ struct MainMenuView: View {
             .ignoresSafeArea()
         }
         .foregroundStyle(ArcadeSkin.ink)
+    }
+
+    private var homeFooter: some View {
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String
+        return HStack(spacing: 10) {
+            Text("© 2026 seongjin-lab")
+                .accessibilityIdentifier("home-copyright")
+            Spacer(minLength: 0)
+            if let version {
+                Text(build.map { "v\(version) (\($0))" } ?? "v\(version)")
+                    .monospacedDigit()
+                    .accessibilityIdentifier("home-version")
+            }
+        }
+        .font(.system(size: 11, weight: .medium, design: .monospaced))
+        .foregroundStyle(ArcadeSkin.ink.opacity(0.62))
+        .lineLimit(1)
+        .minimumScaleFactor(0.75)
     }
 
     private var carousel: some View {
@@ -185,7 +209,7 @@ struct MainMenuView: View {
                 .font(.system(size: 17, weight: .semibold))
                 .foregroundStyle(tint)
         }
-        .buttonStyle(HomeKeycapStyle(tint: tint))
+        .buttonStyle(PixelIconKeycap(tint: tint))
         .accessibilityLabel(label)
         .accessibilityIdentifier(id)
     }
@@ -339,48 +363,11 @@ struct MainMenuView: View {
                 .overlay { shape.strokeBorder(color.opacity(primary ? 0 : 0.61), lineWidth: 1) }
                 .shadow(color: .black.opacity(primary ? 0.45 : 0.27), radius: 6, y: 3)
         }
-        .buttonStyle(HomePressStyle())
+        .buttonStyle(PixelButton())
         .accessibilityLabel("\(mode.title) \(label)")
         .accessibilityIdentifier(id)
     }
 
-}
-
-/// Low 2C keycap: a neutral face moves over a fixed colored base.
-private struct HomeKeycapStyle: ButtonStyle {
-    let tint: Color
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    func makeBody(configuration: Configuration) -> some View {
-        let key = PixelCorner(step: 2)
-        return ZStack {
-            key.fill(.black.opacity(0.75))
-                .frame(width: 38, height: 29).offset(y: 5)
-            key.fill(tint.opacity(0.48))
-                .frame(width: 38, height: 29).offset(y: 4)
-            ZStack(alignment: .top) {
-                key.fill(ArcadeSkin.color(configuration.isPressed ? 0x32283c : 0x211a2b))
-                Rectangle().fill(tint.opacity(0.17)).frame(height: 1).padding(.horizontal, 1)
-                key.strokeBorder(.black.opacity(0.28), lineWidth: 0.7)
-                configuration.label.frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
-            .frame(width: 38, height: 29)
-            .clipShape(key)
-            .offset(y: configuration.isPressed ? 4 : 0)
-        }
-        .offset(y: -2)
-        .frame(width: 44, height: 44)
-        .contentShape(Rectangle())
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.10), value: configuration.isPressed)
-    }
-}
-
-private struct HomePressStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .contentShape(Rectangle())
-            .opacity(configuration.isPressed ? 0.73 : 1)
-    }
 }
 
 /// The same single-line block letters as the A1 icon, without an icon background.

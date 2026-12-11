@@ -8,7 +8,7 @@ final class ShopUI: XCTestCase {
         if element.isHittable { element.tap() }
     }
 
-    func testShopPurchasesRestorationAndHiddenChallenge() {
+    func testShopPurchasesRestorationAndBaseChallenge() {
         let app = XCUIApplication()
         app.launchArguments = ["-tutorialFinishedV1", "YES"]
         app.launch()
@@ -32,10 +32,13 @@ final class ShopUI: XCTestCase {
         let balance = app.descendants(matching: .any)["shop-balance"].firstMatch
         let before = balance.label
         swap.tap()
+        app.alerts.firstMatch.buttons["구매"].tap()
         bomb.tap()
+        app.alerts.firstMatch.buttons["구매"].tap()
         XCTAssertNotEqual(balance.label, before)
         tapScrolled(app.buttons["shop-product-cat"], in: app)
-        tapScrolled(app.buttons["shop-product-secretTheme"], in: app)
+        app.alerts.firstMatch.buttons["구매"].tap()
+        XCTAssertFalse(app.buttons["shop-product-secretTheme"].exists)
         let savedBalance = balance.label
         let screenshot = XCTAttachment(screenshot: app.screenshot())
         screenshot.name = "Shop after theme purchase"
@@ -78,16 +81,16 @@ final class ShopUI: XCTestCase {
 
         app.buttons["home-mode-challenge"].tap()
         app.buttons["home-challenge"].tap()
-        tapScrolled(app.buttons["challenge-theme-3"], in: app)
-        let first = app.buttons["challenge-stage-30"]
+        XCTAssertFalse(app.buttons["challenge-theme-3"].exists)
+        tapScrolled(app.buttons["challenge-theme-0"], in: app)
+        let first = app.buttons["challenge-stage-0"]
         XCTAssertTrue(first.isEnabled)
-        XCTAssertFalse(app.buttons["challenge-stage-31"].isEnabled)
         first.tap()
-        XCTAssertTrue(app.staticTexts["challenge-current-stage"].label.contains("심야역"))
+        XCTAssertTrue(app.staticTexts["challenge-current-stage"].label.contains("항구"))
         XCTAssertFalse(app.buttons["gameplay-item-bomb"].exists)
         XCTAssertFalse(app.buttons["gameplay-item-swap"].exists)
         let end = XCTAttachment(screenshot: app.screenshot())
-        end.name = "Hidden station stage one"
+        end.name = "Harbor stage one"
         end.lifetime = .keepAlways
         add(end)
     }

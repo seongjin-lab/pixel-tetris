@@ -6,13 +6,10 @@ struct ChallengeTheme: Identifiable {
     let artwork: String
     let tint: Color
 
-    static let secretID = 3
-
     static let all = [
         ChallengeTheme(id: 0, name: L10n.content("항구"), artwork: "ChallengeHarbor", tint: ArcadeSkin.color(0x8ce3e6)),
         ChallengeTheme(id: 1, name: L10n.content("사막"), artwork: "ChallengeDesert", tint: ArcadeSkin.color(0xffc080)),
-        ChallengeTheme(id: 2, name: L10n.content("설원"), artwork: "ChallengeSnow", tint: ArcadeSkin.color(0xb5d7ff)),
-        ChallengeTheme(id: secretID, name: L10n.content("심야역"), artwork: "SecretStation", tint: ArcadeSkin.color(0xdabaff))
+        ChallengeTheme(id: 2, name: L10n.content("설원"), artwork: "ChallengeSnow", tint: ArcadeSkin.color(0xb5d7ff))
     ]
     static let count = 10
 
@@ -26,6 +23,10 @@ enum ChallengeProgress {
     static func completed(_ encoded: Int, theme: Int) -> Int {
         guard ChallengeTheme.all.indices.contains(theme) else { return 0 }
         return min(ChallengeTheme.count, (encoded >> (theme * 4)) & 0xF)
+    }
+
+    static func themeEarned(_ id: Int, in encoded: Int) -> Bool {
+        ChallengeTheme.all.indices.contains(id) && completed(encoded, theme: id) == ChallengeTheme.count
     }
 
     static func unlocked(_ stage: Int, in encoded: Int) -> Bool {
@@ -60,14 +61,13 @@ struct ChallengeFrame: Decodable {
 struct ChallengeSelectView: View {
     @Binding var themeID: Int?
     let progress: Int
-    let secretUnlocked: Bool
     let onExit: () -> Void
     let onPlay: (Int) -> Void
 
     private let danger = HomeMode.challenge.accent
 
     private var visibleThemes: [ChallengeTheme] {
-        ChallengeTheme.all.filter { secretUnlocked || $0.id != ChallengeTheme.secretID }
+        ChallengeTheme.all
     }
 
     private var theme: ChallengeTheme? {
@@ -83,11 +83,9 @@ struct ChallengeSelectView: View {
                     } label: {
                         Image(systemName: "chevron.left")
                             .font(.system(size: 16, weight: .heavy))
-                            .frame(width: 44, height: 44)
                             .foregroundStyle(danger)
-                            .background { PixelCorner(step: 2).fill(danger.opacity(0.12)) }
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PixelIconKeycap(tint: danger))
                     .accessibilityLabel(theme == nil ? L10n.content("메인 화면") : L10n.content("테마 선택"))
                     .accessibilityIdentifier("challenge-back")
                     Text(theme?.name ?? L10n.content("챌린지"))
@@ -99,6 +97,8 @@ struct ChallengeSelectView: View {
                 if let theme {
                     themeBanner(theme, height: 154)
                     let cleared = ChallengeProgress.completed(progress, theme: theme.id)
+                    Text(L10n.content("10단계 완료 보상: %@ 테마", theme.name))
+                        .font(.footnote.weight(.semibold)).foregroundStyle(theme.tint)
                     Text(L10n.content("스테이지"))
                         .font(.headline.weight(.heavy))
                         .accessibilityAddTraits(.isHeader)
@@ -117,7 +117,7 @@ struct ChallengeSelectView: View {
                         .fixedSize(horizontal: false, vertical: true)
                     ForEach(visibleThemes) { theme in
                         Button { themeID = theme.id } label: { themeBanner(theme, height: 132) }
-                            .buttonStyle(.plain)
+                            .buttonStyle(PixelButton())
                             .accessibilityLabel(L10n.content("%@, 10개 중 %lld개 클리어", theme.name, Int64(ChallengeProgress.completed(progress, theme: theme.id))))
                             .accessibilityIdentifier("challenge-theme-\(theme.id)")
                     }
@@ -130,7 +130,8 @@ struct ChallengeSelectView: View {
             .frame(maxWidth: .infinity)
         }
         .foregroundStyle(ArcadeSkin.ink)
-        .scrollIndicators(.hidden)
+        .scrollIndicators(.visible)
+        .modifier(PixelBackSwipe { if theme == nil { onExit() } else { themeID = nil } })
         .background(LinearGradient(colors: [ArcadeSkin.color(0x2b141d), ArcadeSkin.backdrop], startPoint: .top, endPoint: .bottom).ignoresSafeArea())
         .accessibilityIdentifier(theme == nil ? "challenge-theme-screen" : "challenge-stage-screen")
     }
@@ -190,7 +191,7 @@ struct ChallengeSelectView: View {
             .background { shape.fill(available ? danger.opacity(done ? 0.12 : 0.21) : ArcadeSkin.well) }
             .overlay { shape.strokeBorder(available ? danger.opacity(0.55) : ArcadeSkin.seam.opacity(0.32), lineWidth: 1).allowsHitTesting(false) }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PixelButton())
         .disabled(!available)
         .accessibilityLabel(L10n.content("%lld단계", Int64(number + 1)))
         .accessibilityValue(done ? L10n.content("클리어") : available ? L10n.content("플레이 가능") : L10n.content("잠김"))

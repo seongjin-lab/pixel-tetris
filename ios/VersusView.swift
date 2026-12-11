@@ -39,10 +39,9 @@ struct VersusLobbyView: View {
                     Button(action: onBack) {
                         Image(systemName: "chevron.left")
                             .font(.system(size: 16, weight: .heavy))
-                            .frame(width: 44, height: 44)
-                            .background { PixelCorner(step: 2).fill(ArcadeSkin.key) }
+                            .foregroundStyle(mint)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PixelIconKeycap(tint: mint))
                     .accessibilityLabel(L10n.game("메인 화면"))
                     .accessibilityIdentifier("versus-lobby-back")
                     Spacer()
@@ -88,7 +87,7 @@ struct VersusLobbyView: View {
                     .frame(maxWidth: .infinity, minHeight: 52)
                     .background { PixelCorner(step: 2).fill(mint.opacity(isSearching ? 0.55 : 1)) }
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PixelButton())
                 .disabled(isSearching)
                 .accessibilityIdentifier("versus-connect")
                 if !status.isEmpty {
@@ -102,7 +101,8 @@ struct VersusLobbyView: View {
             .padding(19)
             .frame(maxWidth: .infinity)
         }
-        .scrollIndicators(.hidden)
+        .scrollIndicators(.visible)
+        .modifier(PixelBackSwipe(onBack: onBack))
         .foregroundStyle(ArcadeSkin.ink)
         .background(ArcadeSkin.backdrop.ignoresSafeArea())
         .accessibilityIdentifier("versus-lobby")

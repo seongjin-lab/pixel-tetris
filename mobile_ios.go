@@ -41,39 +41,35 @@ type mobileFrame struct {
 	Feedback    string `json:"feedback"`
 	Mixed       bool   `json:"mixed"`
 
-	Cells          [boardHeight * boardWidth]int `json:"cells"`
-	EndingBlocks   []endingBlock                 `json:"endingBlocks,omitempty"`
-	ActiveCells    []int                         `json:"activeCells,omitempty"`
-	NextPower      int                           `json:"nextPower,omitempty"`
-	NextTiles      []int                         `json:"nextTiles"`
-	Next           []int                         `json:"next"`
-	Score          int                           `json:"score"`
-	Lines          int                           `json:"lines"`
-	Level          int                           `json:"level"`
-	LevelProgress  int                           `json:"levelProgress"`
-	LevelGoal      int                           `json:"levelGoal"`
-	LevelMax       bool                          `json:"levelMax"`
-	Paused         bool                          `json:"paused"`
-	Over           bool                          `json:"over"`
-	Danger         bool                          `json:"danger"`
-	Combo          int                           `json:"combo"`
-	ComboPoints    int                           `json:"comboPoints"`
-	Multi          int                           `json:"multi"`
-	LinePoints     int                           `json:"linePoints"`
-	Bright         bool                          `json:"bright"`
-	Sounds         []string                      `json:"sounds"`
-	Impact         *arcadeImpact                 `json:"impact,omitempty"`
-	CoinCells      []int                         `json:"coinCells,omitempty"`
-	CoinPickups    []int                         `json:"coinPickups,omitempty"`
-	CoinsEarned    int                           `json:"coinsEarned,omitempty"`
-	CoinRunID      string                        `json:"coinRunID,omitempty"`
-	ItemSwapReady  bool                          `json:"itemSwapReady,omitempty"`
-	ItemBombReady  bool                          `json:"itemBombReady,omitempty"`
-	ItemUsed       string                        `json:"itemUsed,omitempty"`
-	ItemBombCenter *[2]int                       `json:"itemBombCenter,omitempty"`
-	Versus         *versusRun                    `json:"versus,omitempty"`
-	Challenge      *challengeFrame               `json:"challenge,omitempty"`
-	Drop           *mobileDrop                   `json:"drop,omitempty"`
+	Cells         [boardHeight * boardWidth]int `json:"cells"`
+	EndingBlocks  []endingBlock                 `json:"endingBlocks,omitempty"`
+	ActiveCells   []int                         `json:"activeCells,omitempty"`
+	NextPower     int                           `json:"nextPower,omitempty"`
+	NextTiles     []int                         `json:"nextTiles"`
+	Next          []int                         `json:"next"`
+	Score         int                           `json:"score"`
+	Lines         int                           `json:"lines"`
+	Level         int                           `json:"level"`
+	LevelProgress int                           `json:"levelProgress"`
+	LevelGoal     int                           `json:"levelGoal"`
+	LevelMax      bool                          `json:"levelMax"`
+	Paused        bool                          `json:"paused"`
+	Over          bool                          `json:"over"`
+	Danger        bool                          `json:"danger"`
+
+	Sounds         []string        `json:"sounds"`
+	Impact         *arcadeImpact   `json:"impact,omitempty"`
+	CoinCells      []int           `json:"coinCells,omitempty"`
+	CoinPickups    []int           `json:"coinPickups,omitempty"`
+	CoinsEarned    int             `json:"coinsEarned,omitempty"`
+	CoinRunID      string          `json:"coinRunID,omitempty"`
+	ItemSwapReady  bool            `json:"itemSwapReady,omitempty"`
+	ItemBombReady  bool            `json:"itemBombReady,omitempty"`
+	ItemUsed       string          `json:"itemUsed,omitempty"`
+	ItemBombCenter *[2]int         `json:"itemBombCenter,omitempty"`
+	Versus         *versusRun      `json:"versus,omitempty"`
+	Challenge      *challengeFrame `json:"challenge,omitempty"`
+	Drop           *mobileDrop     `json:"drop,omitempty"`
 }
 
 type mobileDrop struct {
@@ -96,7 +92,7 @@ func PTGame(input *C.char) *C.char {
 	now := time.Now()
 	if stage, ok := strings.CutPrefix(action, "challenge:"); ok {
 		id, err := strconv.Atoi(stage)
-		if err != nil {
+		if err != nil || id < 0 || id >= 30 {
 			return nil
 		}
 		next := newChallenge(id)
@@ -335,6 +331,7 @@ func (g *game) mobileFrame(sounds []string, now time.Time) mobileFrame {
 	progress, goal := g.levelProgress()
 	frame := mobileFrame{
 		LevelProgress: progress, LevelGoal: goal, LevelMax: g.level() >= maxLevel,
+		// iOS awards exactly one point per cleared row, regardless of drop or streak.
 		Mixed: g.mode == mixMode, Score: g.lines, Lines: g.lines, Level: g.level(), Paused: g.paused, Over: g.over,
 		EndingBlocks: g.endingBlocks(),
 		Versus:       g.versus, Challenge: g.challenge.frame(g.lines), Next: []int{g.next}, NextPower: g.nextPower.resolved(g.next).Kind, Sounds: sounds,
@@ -342,11 +339,6 @@ func (g *game) mobileFrame(sounds []string, now time.Time) mobileFrame {
 	if g.economy != nil {
 		frame.CoinsEarned, frame.CoinRunID = g.economy.Earned, g.economy.ID
 		frame.ItemSwapReady = g.canUseItem(now) && g.next != 0
-	}
-	if reward := g.reward; reward.visible() {
-		// On iOS, each cleared row counts as exactly one point, independently of combo or drop.
-		frame.Multi, frame.LinePoints = reward.lines, reward.lines
-		frame.Bright = reward.frame == 0 || reward.frame == 2
 	}
 	if g.next == 0 {
 		frame.NextTiles = []int{}

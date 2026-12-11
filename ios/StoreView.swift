@@ -1,7 +1,7 @@
 import SwiftUI
 
 enum ShopProduct: String, CaseIterable, Identifiable {
-    case swap, bomb, robot, cat, slime, secretTheme, brickTheme
+    case swap, bomb, robot, cat, slime, brickTheme
     case trailWhite, trailMint, trailEmber, trailPrism
 
     var trail: TrailSkin? { TrailSkin(rawValue: rawValue) }
@@ -15,7 +15,6 @@ enum ShopProduct: String, CaseIterable, Identifiable {
         case .robot: L10n.content("로봇")
         case .cat: L10n.content("고양이")
         case .slime: L10n.content("슬라임")
-        case .secretTheme: L10n.content("히든 테마")
         case .brickTheme: L10n.content("브릭게임")
         case .trailWhite: L10n.content("기본 흰 선")
         case .trailMint: L10n.content("민트 리본")
@@ -31,7 +30,6 @@ enum ShopProduct: String, CaseIterable, Identifiable {
         case .robot: 0
         case .cat: 24
         case .slime: 38
-        case .secretTheme: 55
         case .brickTheme: 45
         case .trailWhite, .trailMint, .trailEmber, .trailPrism: trail?.price ?? 0
         }
@@ -44,7 +42,6 @@ enum ShopProduct: String, CaseIterable, Identifiable {
         case .robot: L10n.content("기본 픽셀 캐릭터")
         case .cat: L10n.content("고양이 캐릭터로 바꿔요.")
         case .slime: L10n.content("슬라임 캐릭터로 바꿔요.")
-        case .secretTheme: L10n.content("새 배경과 숨겨진 챌린지 10개가 열려요.")
         case .brickTheme: L10n.content("클래식·아케이드용 흑백 LCD 테마")
         case .trailWhite: L10n.content("흰 선과 작은 불티")
         case .trailMint: L10n.content("두 가닥의 차가운 빛이 나란히 흘러요.")
@@ -60,7 +57,6 @@ enum ShopProduct: String, CaseIterable, Identifiable {
         case .robot: ArcadeSkin.color(0xD6C9EA)
         case .cat: ArcadeSkin.color(0xFFD49B)
         case .slime: ArcadeSkin.color(0xA8EA8F)
-        case .secretTheme: ArcadeSkin.color(0xDBA7FA)
         case .brickTheme: BrickLCDTheme.screen
         case .trailWhite: ArcadeSkin.ink
         case .trailMint: ArcadeSkin.color(0x8cefd9)
@@ -86,9 +82,6 @@ enum ShopProduct: String, CaseIterable, Identifiable {
         case .slime:
             ["..........","..........","....HH....","...H###...","..H#####..",
              ".##*##*##.",".###HH###.","..######..","...####...",".........."]
-        case .secretTheme:
-            ["..........",".....H....","....H#H...","...H###H..","..H#####H.",
-             ".H###*###H","..H#####H.","...H###H..","....H#H...",".....H...."]
         case .brickTheme: ["..........",".########.",".#HHHHHH#.",".#H**HHH#.",".#HH***H#.",".#HHHHHH#.",".########.",".#...#..#.",".###...##.",".........."]
         case .trailWhite, .trailMint, .trailEmber, .trailPrism: []
         }
@@ -99,6 +92,7 @@ struct PixelShopView: View {
     let wallet: PixelWallet
     let onSelect: (ShopProduct) -> Void
     let onClose: () -> Void
+    @State private var pendingPurchase: ShopProduct?
 
     private let gold = ArcadeSkin.amber
     private let secondary = ArcadeSkin.color(0xC8BBD4)
@@ -116,7 +110,7 @@ struct PixelShopView: View {
                     walletCard
                     products(L10n.content("소모품"), number: "01", detail: L10n.content("아케이드에서만 쓸 수 있어요."), items: [.swap, .bomb])
                     products(L10n.content("캐릭터"), number: "02", detail: L10n.content("한 번 해금하면 언제든 장착할 수 있어요."), items: [.robot, .cat, .slime])
-                    products(L10n.content("특별 보상"), number: "03", detail: L10n.content("코인으로 테마 해금"), items: [.brickTheme, .secretTheme])
+                    products(L10n.content("테마"), number: "03", detail: L10n.content("코인으로 테마 해금"), items: [.brickTheme])
                     products(L10n.content("터치 궤적"), number: "04", detail: L10n.content("터치 조작에서만 보여요. 해금한 스킨은 무료로 다시 장착할 수 있어요."),
                              items: [.trailWhite, .trailMint, .trailEmber, .trailPrism])
                 }
@@ -126,13 +120,26 @@ struct PixelShopView: View {
                 .frame(maxWidth: 465)
                 .frame(maxWidth: .infinity)
             }
-            .scrollIndicators(.hidden)
+            .scrollIndicators(.visible)
         }
         .background {
             LinearGradient(colors: [wash, ArcadeSkin.backdrop], startPoint: .top, endPoint: .bottom)
                 .ignoresSafeArea()
         }
         .foregroundStyle(ArcadeSkin.ink)
+        .modifier(PixelBackSwipe(enabled: pendingPurchase == nil, onBack: onClose))
+        .alert(L10n.content("구매 확인"), isPresented: Binding(
+            get: { pendingPurchase != nil },
+            set: { if !$0 { pendingPurchase = nil } }
+        ), presenting: pendingPurchase) { item in
+            Button(L10n.game("취소"), role: .cancel) { pendingPurchase = nil }
+            Button(L10n.content("구매")) {
+                if state(for: item) == .buy { onSelect(item) }
+                pendingPurchase = nil
+            }
+        } message: { item in
+            Text(L10n.content("%@에 %lld코인을 사용할까요?", item.title, Int64(item.price)))
+        }
     }
 
     private var header: some View {
@@ -143,17 +150,7 @@ struct PixelShopView: View {
                     .accessibilityAddTraits(.isHeader)
             }
             Spacer(minLength: 4)
-            Button(action: onClose) {
-                Image(systemName: "xmark")
-                    .font(.system(size: 17, weight: .bold))
-                    .frame(width: 44, height: 44)
-                    .background(PixelCorner(step: 2).fill(ArcadeSkin.cabinet))
-                    .overlay(PixelCorner(step: 2).strokeBorder(ArcadeSkin.seam.opacity(0.65), lineWidth: 1))
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(L10n.content("상점 닫기"))
-            .accessibilityIdentifier("shop-close")
+            PixelCloseButton(label: L10n.content("상점 닫기"), id: "shop-close", action: onClose)
         }
         .frame(maxWidth: 429)
         .frame(maxWidth: .infinity)
@@ -233,13 +230,6 @@ struct PixelShopView: View {
                     TrailSwatch(skin: item.trail ?? .white)
                 case .robot, .cat, .slime:
                     ShopCompanion(kind: item.rawValue, mood: .idle, tint: item.tint)
-                case .secretTheme:
-                    Image("SecretStation")
-                        .resizable()
-                        .interpolation(.none)
-                        .scaledToFill()
-                        .frame(width: 31, height: 31)
-                        .clipped()
                 default:
                     ShopStamp(rows: item.sprite, tint: item.tint)
                 }
@@ -287,9 +277,6 @@ struct PixelShopView: View {
         case .brickTheme:
             if wallet.ownsBrick { return wallet.brickEquipped ? .themeOff : .themeOn }
             return wallet.coins >= item.price ? .buy : .insufficient
-        case .secretTheme:
-            if wallet.secretUnlocked { return wallet.secretEquipped ? .themeOff : .themeOn }
-            return wallet.coins >= item.price ? .buy : .insufficient
         }
     }
 
@@ -312,7 +299,10 @@ struct PixelShopView: View {
         case .themeOff: visual = (L10n.content("기본 테마로"), "arrow.uturn.backward")
         }
         let unavailable = state == .insufficient || state == .equipped
-        return Button { onSelect(item) } label: {
+        return Button {
+            if state == .buy { pendingPurchase = item }
+            else { onSelect(item) }
+        } label: {
             VStack(spacing: 2) {
                 HStack(spacing: 4) {
                     Image(systemName: visual.icon).font(.system(size: 9, weight: .heavy))
@@ -329,7 +319,7 @@ struct PixelShopView: View {
             .overlay(PixelCorner(step: 2).strokeBorder(item.tint.opacity(unavailable ? 0.22 : 0.52), lineWidth: 1))
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PixelButton())
         .disabled(unavailable)
         .accessibilityLabel(accessibilityAction(item, state: state))
         .accessibilityIdentifier("shop-product-\(item.rawValue)")
